@@ -896,15 +896,32 @@ async function vReturns(){
 }
 
 /* ---------- employees: the manager creates the login from inside the ERP (Edge Function, service key stays server-side) ---------- */
+const PMOD={products:'المنتجات',inventory:'المخزون',sales:'المبيعات',customers:'العملاء',payments:'التحصيلات',returns:'المرتجعات',expenses:'المصروفات',reports:'التقارير',settings:'الإعدادات',employees:'الموظفون',warehouses:'المخازن',reps:'المناديب والتيلر'};
+async function vUserPerms(uid,rid,name){
+  const box=$('#pm');if(!box)return;box.innerHTML='<div class="card">...</div>';
+  const [pr,rp,up]=await Promise.all([sb.from('permissions').select('code,description_ar,module').order('module'),sb.from('role_permissions').select('permission_code').eq('role_id',rid),sb.rpc('get_user_permissions',{p_user:uid})]);
+  if(pr.error||up.error){box.innerHTML=`<div class="card"><div class="err">${esc((up.error||pr.error).message)}</div></div>`;return}
+  const eff=new Set((rp.data||[]).map(x=>x.permission_code));(up.data||[]).forEach(x=>x.granted?eff.add(x.permission_code):eff.delete(x.permission_code));
+  let m=null,h='';
+  (pr.data||[]).forEach(p=>{if(p.module!==m){m=p.module;h+=`<h3 style="margin:14px 0 4px;color:var(--navy);font-size:15px">${esc(PMOD[m]||m||'أخرى')}</h3>`}
+    h+=`<div class="perm"><input type="checkbox" id="u_${p.code}" data-up="${p.code}" ${eff.has(p.code)?'checked':''}><label for="u_${p.code}">${esc(p.description_ar)}</label></div>`});
+  box.innerHTML=`<div class="card"><h2>صلاحيات: ${esc(name)}</h2>${h}<div class="row" style="margin-top:12px"><button class="sec" id="upr">إعادة لافتراضي الدور</button><button class="sec" id="upc">إغلاق</button></div><div id="e3"></div></div>`;
+  box.scrollIntoView({behavior:'smooth'});
+  box.querySelectorAll('[data-up]').forEach(cb=>cb.onchange=async()=>{const {error}=await sb.rpc('set_user_permission',{p_user:uid,p_code:cb.dataset.up,p_on:cb.checked});
+    if(error){cb.checked=!cb.checked;msg('e3','تعذر الحفظ: '+error.message,false)}else msg('e3','تم الحفظ',true)});
+  $('#upr').onclick=async()=>{if(!confirm('إعادة صلاحيات الموظف لافتراضي دوره؟'))return;const {error}=await sb.rpc('reset_user_permissions',{p_user:uid});error?msg('e3','تعذر: '+error.message,false):vUserPerms(uid,rid,name)};
+  $('#upc').onclick=()=>{box.innerHTML=''};
+}
 async function vEmp(){
   const [{data:emps},{data:roles}]=await cached('emps',()=>Promise.all([sb.from('employee_profiles').select('user_id,full_name,employee_code,phone,is_active,role_id,roles(name_ar,code)').order('created_at'),sb.from('roles').select('id,name_ar,code').order('created_at')]),120000);
   const ro=id=>(roles||[]).filter(r=>r.code!=='owner'||S.owner||r.id===id).map(r=>`<option value="${r.id}" ${r.id===id?'selected':''}>${esc(r.name_ar)}</option>`).join('');
   const lock=e=>e.user_id===S.user.id||(e.roles?.code==='owner'&&!S.owner);
+  const canPM=S.owner||S.profile?.roles?.code==='manager';
   $('#m').innerHTML=`<h2>الموظفون</h2><div class="card"><div style="overflow:auto"><table><tr><th>الاسم</th><th>الكود</th><th>الهاتف</th><th>الدور</th><th>الحالة</th><th></th></tr>
-  ${(emps||[]).map(e=>`<tr><td>${esc(e.full_name)}</td><td>${esc(e.employee_code||'-')} <button class="sec" data-c="${e.user_id}">تعديل</button></td><td dir="ltr">${esc(e.phone||'')}</td>
+  ${(emps||[]).map(e=>`<tr><td>${esc(e.full_name)} ${(S.owner||!lock(e))?`<button class="sec" data-n="${e.user_id}" data-nn="${esc(e.full_name)}">تعديل</button>`:''}</td><td>${esc(e.employee_code||'-')} <button class="sec" data-c="${e.user_id}">تعديل</button></td><td dir="ltr">${esc(e.phone||'')}</td>
   <td><select data-r="${e.user_id}" ${lock(e)?'disabled':''}>${ro(e.role_id)}</select></td>
   <td><button class="sec" data-a="${e.user_id}" data-s="${e.is_active}" ${lock(e)?'disabled':''}>${e.is_active?'مفعّل':'موقوف'}</button></td>
-  <td>${lock(e)&&e.user_id!==S.user.id?'':`<button class="sec" data-p="${e.user_id}">كلمة مرور جديدة</button>`}</td></tr>`).join('')}</table></div><div id="e1"></div></div>
+  <td>${lock(e)&&e.user_id!==S.user.id?'':`<button class="sec" data-p="${e.user_id}">كلمة مرور جديدة</button>`} ${canPM&&e.roles?.code!=='owner'&&e.user_id!==S.user.id&&(S.owner||e.roles?.code!=='manager')?`<button class="sec" data-pm="${e.user_id}" data-pr="${e.role_id}" data-pn="${esc(e.full_name)}">الصلاحيات</button>`:''}</td></tr>`).join('')}</table></div><div id="e1"></div></div><div id="pm"></div>
   <form class="card" id="nf" autocomplete="off"><h2>إضافة موظف جديد</h2>
   <div class="grid"><div><label>الاسم الكامل</label><input name="n" required></div><div><label>البريد الإلكتروني</label><input name="e" type="email" dir="ltr" required></div>
   <div><label>كلمة المرور</label><div class="row"><input name="p" id="np" dir="ltr" minlength="10" required><button type="button" class="sec" id="gp" style="flex:0">توليد</button></div></div>
@@ -923,6 +940,12 @@ async function vEmp(){
     const {data,error}=await sb.from('employee_profiles').update({employee_code:v.trim()||null}).eq('user_id',b.dataset.c).select();if(error||!data?.length)return msg('e1','تعذر الحفظ (الكود مستخدم؟)',false);vEmp()});
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{const v=prompt('كلمة المرور الجديدة:');if(!v)return;
     try{await call({action:'reset_password',user_id:b.dataset.p,password:v});msg('e1','تم تغيير كلمة المرور ✓',true)}catch(e){msg('e1',e.message,false)}});
+  document.querySelectorAll('[data-n]').forEach(b=>b.onclick=async()=>{const v=prompt('الاسم الكامل:',b.dataset.nn);if(v===null)return;const nm=v.trim();if(!nm)return alert('الاسم مطلوب');
+    const {data,error}=await sb.from('employee_profiles').update({full_name:nm}).eq('user_id',b.dataset.n).select();
+    if(error||!data?.length)return msg('e1','تعذر حفظ الاسم',false);
+    if(b.dataset.n===S.user.id){S.profile.full_name=nm;const me=document.querySelector('aside .me');if(me&&me.firstChild)me.firstChild.textContent=nm}
+    bust();vEmp()});
+  document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>vUserPerms(b.dataset.pm,b.dataset.pr,b.dataset.pn));
   $('#nf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));$('#nb2').disabled=true;
     try{await call({action:'create',email:f.e,password:f.p,full_name:f.n,role_id:f.r,employee_code:f.c,phone:f.ph});vEmp()}catch(e){$('#nb2').disabled=false;msg('e2',e.message,false)}};
 }
