@@ -79,6 +79,7 @@ table.rt td button{margin:2px 0}table.rt td input,table.rt td select{width:100%}
 .bn{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;background:#fff4de;border:1px solid #e8c27a;color:#6b4500;border-radius:8px;padding:8px 12px;margin-bottom:10px}
 .ov{position:fixed;inset:0;background:#0007;z-index:99;display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto}.imp{width:100%;max-width:960px;margin:0 auto}
 @media(max-width:720px){.bpanel{position:fixed;left:3vw;right:3vw;top:72px;width:auto}}
+#pr,#mr{max-height:260px;overflow:auto}
 </style>
 </head>
 <body>
@@ -270,12 +271,12 @@ async function vWh(){
 async function vInv(){
   const [{data:inv},{data:ps},{data:wh}]=await Promise.all([
     sb.from('inventory').select('quantity,products!inner(name_ar,sku,min_stock,unit,status),warehouses(name)').eq('products.status','active').order('product_id').limit(100),
-    cached('invps',()=>sb.from('products').select('id,name_ar,sku').eq('status','active').order('name_ar').limit(300).then(r=>r),600000),getWhAll().then(d=>({data:d}))]);
+    Promise.resolve({data:[]}),getWhAll().then(d=>({data:d}))]);
   const T={receipt:'استلام',issue:'صرف',adjustment:'تسوية',transfer_in:'تحويل وارد',transfer_out:'تحويل صادر'},adj=can('inventory.adjust');
   const opt=a=>(a||[]).map(x=>`<option value="${x.id}">${esc(x.name_ar||x.name)}${x.sku?' ('+esc(x.sku)+')':''}</option>`).join('');
   $('#m').innerHTML=`<h2>المخزون</h2><div class="card"><div style="overflow:auto"><table><tr><th>المنتج</th><th>المخزن</th><th>الكمية</th></tr>
   ${(inv||[]).map(i=>{const low=i.products&&Number(i.quantity)<=Number(i.products.min_stock);return`<tr><td>${esc(i.products?.name_ar)}</td><td>${esc(i.warehouses?.name)}</td><td>${esc(i.quantity)} ${esc(i.products?.unit||'')} ${low?'<span class="tag" style="background:#fdecea;color:#b3261e">منخفض</span>':''}</td></tr>`}).join('')||'<tr><td colspan="3">لا توجد أرصدة بعد.</td></tr>'}</table></div></div>
-  ${adj?`<form class="card" id="mf"><h2>حركة مخزون</h2><div class="grid"><div><label>المنتج</label><select name="p" required>${opt(ps)}</select></div><div><label>المخزن</label><select name="w" required>${opt(wh)}</select></div>
+  ${adj?`<form class="card" id="mf"><h2>حركة مخزون</h2><div class="grid"><div><label>المنتج</label><input id="mq" autocomplete="off"><input type="hidden" name="p" id="mp"><div id="mr"></div></div><div><label>المخزن</label><select name="w" required>${opt(wh)}</select></div>
   <div><label>النوع</label><select name="t" id="tt"><option value="receipt">استلام</option><option value="issue">صرف</option><option value="adjustment">تسوية (+/-)</option><option value="transfer">تحويل لمخزن آخر</option></select></div>
   <div><label>الكمية</label><input name="q" type="number" step="0.001" required></div><div id="to" style="display:none"><label>إلى مخزن</label><select name="w2">${opt(wh)}</select></div>
   <div><label>السبب / ملاحظة</label><input name="r"></div></div><button class="full">تنفيذ</button><div id="e"></div></form>`:''}
@@ -286,8 +287,15 @@ async function vInv(){
       m=>`<tr><td dir="ltr" style="text-align:end">${esc(new Date(m.created_at).toLocaleString('en-GB'))}</td><td>${esc(m.products?.name_ar)}</td><td>${esc(m.warehouses?.name)}</td><td>${esc(T[m.movement_type])}</td><td dir="ltr" style="text-align:end">${esc(m.quantity)}</td><td>${esc(m.balance_after)}</td></tr>`,20,6);
     dayBind('mv',()=>P.reload())});
   if(!adj)return;
+  let MR=[];
+  const mfind=async focus=>{const t=sani($('#mq').value);if((!t&&!focus)||(t&&t.length<2)){$('#mr').innerHTML='';return}
+    const k='mf:'+t.toLowerCase(),{data}=await cached(k,()=>{let q=sb.from('products').select('id,name_ar,sku').eq('status','active');if(t)q=q.or(`name_ar.ilike.%${t}%,sku.ilike.%${t}%,barcode.eq.${t}`);return q.order('name_ar').limit(t?10:20).then(x=>x)},30000);
+    MR=data||[];$('#mr').innerHTML=MR.map((p,i)=>`<button type="button" class="sec" data-m="${i}" style="display:block;width:100%;text-align:start;margin-top:4px">${esc(p.name_ar)}${p.sku?' ('+esc(p.sku)+')':''}</button>`).join('')||'<small>لا توجد نتائج</small>'};
+  $('#mq').oninput=()=>{$('#mp').value='';deb(()=>mfind(false),400)()};$('#mq').onfocus=()=>mfind(true);
+  $('#mr').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;const p=MR[+b.dataset.m];$('#mp').value=p.id;$('#mq').value=p.name_ar;$('#mr').innerHTML=''};
+  if(window.__mrClose)document.removeEventListener('click',window.__mrClose);window.__mrClose=e=>{const r=$('#mr');if(r&&!e.target.closest('#mq')&&!e.target.closest('#mr'))r.innerHTML=''};document.addEventListener('click',window.__mrClose);
   $('#tt').onchange=e=>$('#to').style.display=e.target.value==='transfer'?'block':'none';
-  $('#mf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),q=Number(f.q);
+  $('#mf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),q=Number(f.q);if(!f.p)return msg('e','اختر المنتج',false);
     const r=f.t==='transfer'?await sb.rpc('stock_transfer',{p_product:f.p,p_from:f.w,p_to:f.w2,p_qty:q,p_reason:f.r||null}):await sb.rpc('stock_move',{p_product:f.p,p_warehouse:f.w,p_type:f.t,p_qty:q,p_reason:f.r||null});
     r.error?msg('e',r.error.message,false):vInv()};
 }
@@ -411,7 +419,7 @@ async function vColl(){
 
 async function vStmt(cid,from=null,to=''){
   if(from===null)from=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}).slice(0,8)+'01';
-  const [{data:c},{data:rows,error}]=await Promise.all([sb.from('customers').select('id,code,name,phones').eq('id',cid).single(),
+  const [{data:c},{data:rows,error}]=await Promise.all([sb.from('customers').select('id,code,name,phones,address').eq('id',cid).single(),
     sb.rpc('customer_statement',{p_customer:cid,p_from:from||null,p_to:to||null})]);
   const R=rows||[],last=R.length?Number(R[R.length-1].balance):0;
   const tr=R.map(r=>`<tr><td dir="ltr" style="text-align:end">${r.txn_type==='carried'?'':esc(cairo(r.txn_date))}</td><td>${esc(TXN[r.txn_type]||r.txn_type)}</td><td dir="ltr" style="text-align:end">${esc(r.notes||'')}</td><td>${Number(r.debit)?fm(r.debit):''}</td><td>${Number(r.credit)?fm(r.credit):''}</td><td>${fm(r.balance)}</td></tr>`).join('');
@@ -428,8 +436,13 @@ ${error?`<div class="err">${esc(error.message)}</div>`:''}
     printDoc(w,`${docHead()}<h2>كشف حساب العميل</h2><div class="meta"><div>العميل: ${esc(c?.name)}</div><div>الكود: ${esc(c?.code)}</div><div>الهاتف: <span class="ltr">${esc(c?.phones||'-')}</span></div>
 <div>الفترة: ${esc(x.f||'البداية')} → ${esc(x.t||'اليوم')}</div></div><table><tr><th>التاريخ</th><th>العملية</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>المديونية</th></tr>${tr}</table>
 <table class="sum"><tr class="b"><td>المديونية النهائية</td><td>${fm(last)}</td></tr></table><p>تاريخ الطباعة: <span class="ltr">${esc(cairo(new Date()))}</span></p>`,'كشف حساب '+(c?.name||''),false)};
-  $('#sx').onclick=()=>{const q=v=>{let t=String(v??'');if(/^[=+\-@\t\r]/.test(t)&&!/^-?\d+(\.\d+)?$/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
-    const lines=[['التاريخ','العملية','المرجع','مدين','دائن','المديونية'].map(q).join(',')].concat(R.map(r=>[r.txn_type==='carried'?'':cairo(r.txn_date),TXN[r.txn_type]||r.txn_type,r.notes||'',r.debit,r.credit,r.balance].map(q).join(',')));
+  $('#sx').onclick=async()=>{const q=v=>{let t=String(v??'');if(/^[=+\-@\t\r]/.test(t)&&!/^-?\d+(\.\d+)?$/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+    const x=rg(),ids=R.filter(r=>r.txn_type==='invoice'&&r.ref_id).map(r=>r.ref_id),repOf={};
+    try{const nm=Object.fromEntries((await getStaff()).map(p=>[p.id,p.name]));
+      for(const ch of chunks(ids,100)){const {data}=await sb.from('sales_invoices').select('id,rep_id,teller_id').in('id',ch);(data||[]).forEach(i=>repOf[i.id]=nm[i.rep_id]||nm[i.teller_id]||'')}}catch(e){}
+    let crep='';try{const {data:cr}=await sb.from('customers').select('rep_id').eq('id',cid).single(),nm2=Object.fromEntries((await getStaff()).map(p=>[String(p.id),p.name]));crep=nm2[String(cr?.rep_id)]||''}catch(e){}
+    const top=[['العميل',c?.name],['الكود',c?.code],['الهاتف',c?.phones],['العنوان',c?.address],['مندوب العميل',crep],['الفترة',(x.f||'البداية')+' → '+(x.t||'اليوم')],[]];
+    const lines=top.map(r=>r.map(q).join(',')).concat([['التاريخ','العملية','المرجع','المندوب','مدين','دائن','المديونية'].map(q).join(',')],R.map(r=>[r.txn_type==='carried'?'':cairo(r.txn_date),TXN[r.txn_type]||r.txn_type,r.notes||'',repOf[r.ref_id]||'',r.debit,r.credit,r.balance].map(q).join(',')));
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='statement_'+(c?.code||'customer')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 }
 
@@ -587,35 +600,38 @@ if(AU)setTimeout(function(){document.getElementById('bd').click()},600);
 /* ---------- customers: server search + lazy pages ---------- */
 async function vCust(){
   const view=can('customers.view_debts'),mg=can('customers.manage');let ced=null;
+  const allStf=await getStaff(),repOpts=allStf.filter(x=>x.kind==='rep'&&x.is_active).map(x=>`<option value="${x.id}">${esc(x.name)}${x.code?' — '+esc(x.code):''}</option>`).join(''),RP={};
+  const fillReps=async ids=>{ids=ids.filter(i=>!(i in RP));if(!ids.length)return;try{const nm=Object.fromEntries(allStf.map(x=>[String(x.id),x.name])),{data}=await sb.from('customers').select('id,rep_id,address').in('id',ids);(data||[]).forEach(x=>RP[x.id]={rep:nm[String(x.rep_id)]||'',addr:x.address||''})}catch(e){}};
   $('#m').innerHTML=`<div class="row" style="align-items:center;margin-bottom:8px"><h2 style="flex:3;margin:0">العملاء</h2>${mg?'<button class="sec" id="imc" style="flex:0;white-space:nowrap">استيراد العملاء من Excel</button>':''}</div><div class="card"><div class="row"><input id="cq">${view?'<label style="flex:0;white-space:nowrap;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cd"> المديونون فقط</label>':''}</div>
-  <div style="overflow:auto;margin-top:10px"><table><tr><th>الكود</th><th>الاسم</th><th>الهاتف</th><th>النوع</th><th>حد الائتمان</th>${view?'<th>المديونية المستحقة</th>':''}<th></th></tr><tbody id="cb"></tbody></table></div></div>
+  <div style="overflow:auto;margin-top:10px"><table><tr><th>الكود</th><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>المندوب</th><th>النوع</th><th>حد الائتمان</th>${view?'<th>المديونية المستحقة</th>':''}<th></th></tr><tbody id="cb"></tbody></table></div></div>
   ${mg?`<form class="card" id="cf"><h2>عميل جديد</h2><div class="grid"><div><label>الاسم</label><input name="name" id="cn" required><div id="cw" style="color:#8a5a00;font-size:13px"></div></div><div><label>الكود (اختياري)</label><input name="code" dir="ltr"></div>
   <div><label>الهاتف</label><input name="phones" dir="ltr"></div><div><label>العنوان</label><input name="address"></div>
+  <div><label>المندوب</label><select name="rep"><option value="">—</option>${repOpts}</select></div>
   <div><label>النوع</label><select name="type"><option value="wholesale">جملة</option><option value="retail">جملة الجملة</option></select></div>
   <div><label>حد الائتمان (0 = بدون حد)</label><input name="cl" type="number" step="0.01" min="0" value="0"></div>
   <div><label>مديونية افتتاحية (سابقة)</label><input name="ob" type="number" step="0.01" value="0"></div><div><label>مفتاح ربط خارجي (اختياري)</label><input name="xr" dir="ltr"></div></div><button class="full">إضافة العميل</button><div id="e"></div></form>`:''}`;
-  const P=pager($('#cb'),(a,b)=>sb.rpc('customers_page',{p_search:$('#cq').value.trim()||null,p_limit:b-a+1,p_offset:a,p_debtors_only:!!($('#cd')&&$('#cd').checked)}).then(r=>({rows:r.data||[],total:r.data&&r.data[0]?Number(r.data[0].c_total):0})),
-    c=>`<tr><td dir="ltr">${esc(c.c_code)}</td><td>${esc(c.c_name)}</td><td>${waLinks(c.c_phones)}</td><td>${c.c_type==='wholesale'?'جملة':'جملة الجملة'}</td><td>${Number(c.c_limit)?fm(c.c_limit):'بدون حد'}</td>${view?`<td>${fm(c.c_balance)}</td>`:''}<td style="white-space:nowrap"><button class="sec" data-cp="${c.c_id}">ID</button> ${view?`<button class="sec" data-st="${c.c_id}">كشف حساب</button> `:''}${can('payments.receive')?`<button class="sec" data-co="${c.c_id}">تحصيل</button>`:''}${mg?` <button class="sec" data-ce="${c.c_id}">تعديل</button> <button class="sec" data-cx="${c.c_id}" data-cb="${Number(c.c_balance||0)}" data-cn="${esc(c.c_name)}">إيقاف</button>`:''}</td></tr>`);
+  const P=pager($('#cb'),(a,b)=>sb.rpc('customers_page',{p_search:$('#cq').value.trim()||null,p_limit:b-a+1,p_offset:a,p_debtors_only:!!($('#cd')&&$('#cd').checked)}).then(async r=>{const rows=r.data||[];await fillReps(rows.map(x=>x.c_id));return{rows,total:rows[0]?Number(rows[0].c_total):0}}),
+    c=>`<tr><td dir="ltr">${esc(c.c_code)}</td><td>${esc(c.c_name)}</td><td>${waLinks(c.c_phones)}</td><td>${esc(RP[c.c_id]?.addr||'-')}</td><td>${esc(RP[c.c_id]?.rep||'-')}</td><td>${c.c_type==='wholesale'?'جملة':'جملة الجملة'}</td><td>${Number(c.c_limit)?fm(c.c_limit):'بدون حد'}</td>${view?`<td>${fm(c.c_balance)}</td>`:''}<td style="white-space:nowrap"><button class="sec" data-cp="${c.c_id}">ID</button> ${view?`<button class="sec" data-st="${c.c_id}">كشف حساب</button> `:''}${can('payments.receive')?`<button class="sec" data-co="${c.c_id}">تحصيل</button>`:''}${mg?` <button class="sec" data-ce="${c.c_id}">تعديل</button> <button class="sec" data-cx="${c.c_id}" data-cb="${Number(c.c_balance||0)}" data-cn="${esc(c.c_name)}">إيقاف</button>`:''}</td></tr>`);
   $('#cq').oninput=deb(()=>P.reload());if($('#cd'))$('#cd').onchange=()=>P.reload();
   $('#cb').onclick=async e=>{const k=e.target.closest('[data-cp]');if(k)return copyId(k.dataset.cp,k);const s=e.target.closest('[data-st]'),c=e.target.closest('[data-co]'),ce=e.target.closest('[data-ce]'),cx=e.target.closest('[data-cx]');
     if(s)return vStmt(s.dataset.st);if(c){S.preCust=c.dataset.co;S.view='collections';return shell()}
     if(cx){const d=cx.dataset;if(Math.abs(Number(d.cb))>0.004)return alert('لا يمكن إيقاف عميل له رصيد مستحق أو دائن ('+fm(d.cb)+'). سوِّ الحساب أولاً.');
       if(!confirm('إيقاف العميل "'+d.cn+'"؟ سيختفي من القوائم ويبقى كشف حسابه وفواتيره محفوظة.'))return;
       const {data,error}=await sb.from('customers').update({is_active:false}).eq('id',d.cx).select('id');if(error||!data?.length)return alert('تعذر الإيقاف (لا تملك الصلاحية)');bust();return P.reload()}
-    if(ce){const {data:cu}=await sb.from('customers').select('id,name,code,phones,address,customer_type,credit_limit,opening_balance,external_ref').eq('id',ce.dataset.ce).single();if(!cu)return alert('تعذر تحميل العميل');
+    if(ce){const {data:cu}=await sb.from('customers').select('id,name,code,phones,address,rep_id,customer_type,credit_limit,opening_balance,external_ref').eq('id',ce.dataset.ce).single();if(!cu)return alert('تعذر تحميل العميل');
       ced=cu;const F=$('#cf');F.querySelector('h2').textContent='تعديل العميل: '+cu.name;
-      const set=(n,v)=>{F.elements[n].value=v??''};set('name',cu.name);set('code',cu.code);set('phones',cu.phones);set('address',cu.address);set('type',cu.customer_type);set('cl',cu.credit_limit);set('ob',cu.opening_balance);set('xr',cu.external_ref);
+      const set=(n,v)=>{F.elements[n].value=v??''};set('name',cu.name);set('code',cu.code);set('phones',cu.phones);set('address',cu.address);set('rep',cu.rep_id);set('type',cu.customer_type);set('cl',cu.credit_limit);set('ob',cu.opening_balance);set('xr',cu.external_ref);
       F.elements.ob.disabled=true;F.querySelector('button.full').textContent='حفظ التعديل';
       if(!$('#cxc')){F.querySelector('button.full').insertAdjacentHTML('afterend','<button type="button" class="sec full" id="cxc" style="margin-top:6px">إلغاء التعديل</button>');$('#cxc').onclick=()=>vCust()}
       F.scrollIntoView({behavior:'smooth'})}};
   if(!mg)return;
-  $('#imc').onclick=()=>openImport(importCfgCustomers());
+  $('#imc').onclick=async e=>{e.target.disabled=true;try{openImport(await importCfgCustomers())}catch(er){alert(er.message)}e.target.disabled=false};
   $('#cn').oninput=deb(async()=>{const t=$('#cn').value.trim();if(t.length<3){$('#cw').textContent='';return}
     const {data}=await sb.rpc('customers_page',{p_search:t,p_limit:3,p_offset:0});$('#cw').textContent=data&&data.length?'⚠ عملاء بأسماء مشابهة: '+data.map(x=>x.c_name).join('، '):''});
   $('#cf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));
-    if(ced){const {data,error}=await sb.from('customers').update({name:f.name.trim(),code:f.code.trim()||ced.code,phones:f.phones.trim()||null,address:f.address.trim()||null,customer_type:f.type,credit_limit:num(f.cl),external_ref:f.xr.trim()||null}).eq('id',ced.id).select('id');
+    if(ced){const {data,error}=await sb.from('customers').update({name:f.name.trim(),code:f.code.trim()||ced.code,phones:f.phones.trim()||null,address:f.address.trim()||null,rep_id:f.rep||null,customer_type:f.type,credit_limit:num(f.cl),external_ref:f.xr.trim()||null}).eq('id',ced.id).select('id');
       if(error||!data?.length)return msg('e','تعذر الحفظ (الكود مكرر أو لا تملك الصلاحية)',false);bust();return vCust()}
-    const {error}=await sb.from('customers').insert({company_id:S.company.id,name:f.name.trim(),code:f.code.trim()||('C'+Date.now().toString().slice(-6)),phones:f.phones.trim()||null,address:f.address.trim()||null,customer_type:f.type,credit_limit:num(f.cl),opening_balance:num(f.ob),external_ref:f.xr.trim()||null});
+    const {error}=await sb.from('customers').insert({company_id:S.company.id,name:f.name.trim(),code:f.code.trim()||('C'+Date.now().toString().slice(-6)),phones:f.phones.trim()||null,address:f.address.trim()||null,rep_id:f.rep||null,customer_type:f.type,credit_limit:num(f.cl),opening_balance:num(f.ob),external_ref:f.xr.trim()||null});
     error?msg('e','تعذر الإضافة (الكود مكرر أو لا تملك الصلاحية)',false):vCust()};
 }
 
@@ -656,11 +672,11 @@ async function vSales(newId){
   const draw=()=>{$('#lt').innerHTML=L.length?`<tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>خصم</th><th></th></tr>`+L.map((l,i)=>`<tr><td>${esc(l.name)}${l.unit?` <small>(${esc(l.unit)})</small>`:''}</td><td><input data-i="${i}" data-k="q" type="number" step="0.001" min="0.001" value="${l.q}"></td><td><input data-i="${i}" data-k="pr" type="number" step="0.01" min="0" value="${l.pr}"></td><td><input data-i="${i}" data-k="d" type="number" step="0.01" min="0" value="${l.d}"></td><td><button type="button" class="sec" data-r="${i}">حذف</button></td></tr>`).join(''):'';upd()};
   const add=p=>{const f=L.find(l=>l.id===p.id);if(f)f.q=Math.round((f.q+1)*1000)/1000;else L.push({id:p.id,name:p.name_ar,unit:p.unit,pr:price(p),d:0,q:1,P:p});$('#pr').innerHTML='';$('#ps').value='';draw();$('#ps').focus()};
   const PC='id,name_ar,sku,barcode,unit,wholesale_price,wholesale_credit_price,retail_price,retail_credit_price,online_price';
-  const finder=async enter=>{const t=sani($('#ps').value);if(!t||(t.length<2&&!enter)){$('#pr').innerHTML='';return}
-    if(enter){const {data:b}=await sb.from('products').select(PC).eq('status','active').eq('barcode',t).limit(1);if(b&&b.length)return add(b[0])}
-    const pk='pf:'+t.toLowerCase(),{data,error:pe}=await cached(pk,()=>sb.from('products').select(PC).eq('status','active').or(/^\d{6,}$/.test(t)?`barcode.eq.${t},sku.ilike.%${t}%`:`name_ar.ilike.%${t}%,sku.ilike.%${t}%,barcode.eq.${t}`).order('name_ar').limit(8).then(x=>x),30000);if(pe)delete cache[pk];
+  const finder=async(enter,focus)=>{const t=sani($('#ps').value);if((!t&&!focus)||(t&&t.length<2&&!enter)){$('#pr').innerHTML='';return}
+    if(enter&&t){const {data:b}=await sb.from('products').select(PC).eq('status','active').eq('barcode',t).limit(1);if(b&&b.length)return add(b[0])}
+    const pk='pf:'+t.toLowerCase(),{data,error:pe}=await cached(pk,()=>{let q=sb.from('products').select(PC).eq('status','active');if(t)q=q.or(/^\d{6,}$/.test(t)?`barcode.eq.${t},sku.ilike.%${t}%`:`name_ar.ilike.%${t}%,sku.ilike.%${t}%,barcode.eq.${t}`);return q.order('name_ar').limit(t?8:20).then(x=>x)},30000);if(pe)delete cache[pk];
     PR=data||[];$('#pr').innerHTML=PR.map((p,i)=>`<button type="button" class="sec" data-a="${i}" style="display:block;width:100%;text-align:start;margin-top:4px">${esc(p.name_ar)} ${p.sku?`(${esc(p.sku)})`:''} — ${fm(price(p))}</button>`).join('')||'<small>لا توجد نتائج</small>';
-    if(enter&&PR.length===1)add(PR[0])};
+    if(enter&&t&&PR.length===1)add(PR[0])};
   const showC=()=>{$('#cl').innerHTML=cust?`<span class="tag">${esc(cust.c_name)}${Number(cust.c_limit)>0?` — حد الائتمان ${fm(cust.c_limit)}`:''}${cust.c_balance!=null?` — مستحق ${fm(cust.c_balance)}`:''}</span> <button type="button" class="sec" id="cx">إلغاء العميل</button>`:'<span class="tag">بيع نقدي — بدون عميل</span>';
     const x=$('#cx');if(x)x.onclick=()=>{cust=null;showC();upd()}};
   $('#cs').oninput=deb(async()=>{const t=$('#cs').value.trim();if(t.length<2){$('#cr').innerHTML='';return}
@@ -668,7 +684,8 @@ async function vSales(newId){
     $('#cr').innerHTML=CR.map((c,i)=>`<button type="button" class="sec" data-c="${i}" style="display:block;width:100%;text-align:start;margin-top:4px">${esc(c.c_name)} (${esc(c.c_code)})${c.c_balance!=null?' — مستحق '+fm(c.c_balance):''}</button>`).join('')||'<small>لا توجد نتائج</small>'});
   $('#cr').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;cust=CR[+b.dataset.c];$('#cr').innerHTML='';$('#cs').value='';tier=cust.c_type==='wholesale'?'wholesale':'retail';$('#tr').value=tier;L.forEach(l=>{l.man=false;l.pr=price(l.P)});showC();draw()};
   $('#tr').onchange=()=>{tier=$('#tr').value;L.forEach(l=>{l.man=false;l.pr=price(l.P)});draw()};
-  $('#ps').oninput=deb(()=>finder(false));$('#ps').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();finder(true)}};
+  $('#ps').oninput=deb(()=>finder(false));$('#ps').onfocus=()=>finder(false,true);
+  if(window.__prClose)document.removeEventListener('click',window.__prClose);window.__prClose=e=>{const r=$('#pr');if(r&&!e.target.closest('#ps')&&!e.target.closest('#pr'))r.innerHTML=''};document.addEventListener('click',window.__prClose);$('#ps').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();finder(true)}};
   $('#pr').onclick=e=>{const b=e.target.closest('[data-a]');if(b)add(PR[+b.dataset.a])};
   $('#lt').oninput=e=>{const el=e.target,l=L[el.dataset.i];if(l){l[el.dataset.k]=num(el.value);if(el.dataset.k==='pr')l.man=true;upd()}};
   $('#lt').onclick=e=>{const b=e.target.closest('[data-r]');if(b){L.splice(+b.dataset.r,1);draw()}};
@@ -1066,14 +1083,16 @@ const CUST_F=[
  {k:'code',label:'كود العميل',alias:['الكود','كود','customer code','code']},
  {k:'phones',label:'أرقام الهواتف',alias:['الهاتف','رقم الهاتف','الموبايل','تليفون','phone','phones','mobile','tel']},
  {k:'address',label:'العنوان',alias:['address','عنوان']},
+ {k:'rep',label:'اسم المندوب',alias:['المندوب','مندوب','كود المندوب','rep','rep name','sales rep']},
  {k:'type',label:'نوع العميل',alias:['النوع','نوع','type','customer type']},
  {k:'limit',label:'حد الائتمان',alias:['الحد الائتماني','credit limit','limit']},
  {k:'xr',label:'مفتاح الربط الخارجي',alias:['external_ref','external ref','الربط الخارجي']}];
-function custRow(g){const e=[],v={};
+function custRow(g,ctx){ctx=ctx||{};const e=[],v={};
   v.name=g('name');if(!v.name)e.push('اسم العميل مطلوب');else if(v.name.length>200)e.push('اسم العميل أطول من 200 حرف');
   v.code=g('code');if(v.code.length>50)e.push('الكود أطول من 50 حرف');
   v.phones=g('phones').split(/[,،\/|؛;\n]+/).map(fixPhone).filter(x=>/\d/.test(x)).join(', ')||null;
   v.address=g('address')||null;
+  v.repName=g('rep');v.rep_id=null;if(v.repName){const r=(ctx.rep||{})[normH(v.repName)];if(r)v.rep_id=r;else e.push('المندوب «'+v.repName+'» غير موجود')}
   const t=custType(g('type'));if(t===null)e.push('نوع العميل غير معروف («'+g('type')+'») — المسموح: جملة / جملة الجملة');v.customer_type=t||'wholesale';
   const l=parseNum(g('limit'));if(l!==null&&(Number.isNaN(l)||l<0))e.push('حد الائتمان يجب أن يكون رقمًا صفرًا أو أكبر');v.credit_limit=(l===null||Number.isNaN(l)||l<0)?0:l;
   v.external_ref=g('xr')||null;
@@ -1129,12 +1148,12 @@ async function insertChunks(table,items,sel,prog){const out={done:[],failed:[]};
 const sameKey=(t,x,row)=>t==='products'?x.sku===row.sku:x.code===row.code;
 /*IMPORT_CORE_END*/
 
-function importCfgCustomers(){return{title:'استيراد العملاء من Excel',file:'customers-template',fields:CUST_F,
-  sample:[['شركة النور','C1001','01012345678, 01112345678','القاهرة - مدينة نصر','جملة','5000','']],
+async function importCfgCustomers(){const rp={};(await getStaff()).filter(x=>x.kind==='rep').forEach(x=>{rp[normH(x.name)]=x.id;if(x.code)rp[normH(x.code)]=x.id});return{ctx:{rep:rp},title:'استيراد العملاء من Excel',file:'customers-template',fields:CUST_F,
+  sample:[['شركة النور','C1001','01012345678, 01112345678','القاهرة - مدينة نصر','','جملة','5000','']],
   textCols:['كود العميل','أرقام الهواتف','مفتاح الربط الخارجي'],
   note:'لا يتم استيراد أي أرصدة افتتاحية أو مديونيات. العميل المكرر (بنفس الكود أو مفتاح الربط) يُتخطى ولا يُعدَّل. عند ترك الكود فارغًا يولّده النظام.',
   after:()=>vCust(),
-  row:(g)=>custRow(g),
+  row:(g,c)=>custRow(g,c),
   keys:v=>[['الكود',v.code],['مفتاح الربط',v.external_ref],...(v.code?[]:[['الاسم',v.name]])],
   async dbCheck(items){const have={};
     [have.code,have.xr,have.name]=await Promise.all([dbHas('customers','code',items.map(i=>i.v.code)),dbHas('customers','external_ref',items.map(i=>i.v.external_ref)),dbHas('customers','name',items.filter(i=>!i.v.code).map(i=>i.v.name))]);
@@ -1142,11 +1161,11 @@ function importCfgCustomers(){return{title:'استيراد العملاء من E
       if(v.code&&have.code.has(v.code.toLowerCase()))dupMark(i,'الكود «'+v.code+'» موجود مسبقًا في النظام');
       else if(v.external_ref&&have.xr.has(v.external_ref.toLowerCase()))dupMark(i,'مفتاح الربط «'+v.external_ref+'» موجود مسبقًا');
       else if(!v.code&&have.name.has(v.name.toLowerCase()))dupMark(i,'يوجد عميل بنفس الاسم «'+v.name+'» (أضف كودًا إن كان عميلًا مختلفًا)')})},
-  cols:[['الاسم',v=>v.name],['الكود',v=>v.code||'(تلقائي)'],['الهاتف',v=>v.phones||'-'],['النوع',v=>v.customer_type==='wholesale'?'جملة':'جملة الجملة'],['حد الائتمان',v=>v.credit_limit]],
+  cols:[['الاسم',v=>v.name],['الكود',v=>v.code||'(تلقائي)'],['الهاتف',v=>v.phones||'-'],['العنوان',v=>v.address||'-'],['المندوب',v=>v.repName||'-'],['النوع',v=>v.customer_type==='wholesale'?'جملة':'جملة الجملة'],['حد الائتمان',v=>v.credit_limit]],
   ident:v=>v.name+(v.code?' ('+v.code+')':''),
   async insert(items,ctx,prog){const used=await dbKeys('customers','code');items.forEach(i=>{if(i.v.code)used.add(i.v.code.trim().toLowerCase())});const stamp=Date.now().toString(36).toUpperCase();let n=0;
     const rows=items.map(i=>{let code=i.v.code;if(!code){do{code='C'+stamp+String(++n).padStart(4,'0')}while(used.has(code.toLowerCase()));used.add(code.toLowerCase())}
-      return{i,row:{company_id:S.company.id,name:i.v.name,code,phones:i.v.phones,address:i.v.address,customer_type:i.v.customer_type,credit_limit:i.v.credit_limit,opening_balance:0,external_ref:i.v.external_ref}}});
+      return{i,row:{company_id:S.company.id,name:i.v.name,code,phones:i.v.phones,address:i.v.address,rep_id:i.v.rep_id,customer_type:i.v.customer_type,credit_limit:i.v.credit_limit,opening_balance:0,external_ref:i.v.external_ref}}});
     const r=await insertChunks('customers',rows.map(x=>({...x.i,row:x.row})),'id,code',prog);
     return{done:r.done.map(x=>x.i),failed:r.failed.map(x=>({item:x.i,why:x.why})),notes:[]}}}}
 
@@ -1271,15 +1290,16 @@ function panel(){const due=S.owner&&AL.bkLoaded&&bkDue(AL.bk),L=AL.low;
 function initTop(){
   const box=$('#gr'),inp=$('#gq');
   const closeAll=()=>{box.style.display='none';$('#bp').style.display='none'};
-  const run=deb(async()=>{const t=inp.value.trim(),v=++gsV;if(t.length<2){box.style.display='none';return}
+  const doRun=async focus=>{const t=inp.value.trim(),v=++gsV;if(t.length<2&&!(focus&&!t)){box.style.display='none';return}
     box.style.display='block';box.innerHTML='<div class="gi"><i class="sk"></i></div>';
     const gk='gs:'+t.toLowerCase(),{data,error}=await cached(gk,()=>sb.rpc('product_quick_search',{p_q:t,p_limit:12}).then(x=>x),20000);if(error)delete cache[gk];if(v!==gsV)return;
-    if(error){box.innerHTML=`<div class="gi err">${/PGRST202|Could not find/i.test((error.code||'')+error.message)?'شغّل ملف 0009_search_alerts_backup.sql أولًا':esc(error.message)}</div>`;return}
+    if(error){if(!t){box.style.display='none';return}box.innerHTML=`<div class="gi err">${/PGRST202|Could not find/i.test((error.code||'')+error.message)?'شغّل ملف 0009_search_alerts_backup.sql أولًا':esc(error.message)}</div>`;return}
     const inv=can('inventory.view');
     box.innerHTML=(data||[]).map(p=>{const k=stOf(Number(p.p_total),Number(p.p_min));
       return `<div class="gi"><b>${esc(p.p_name)}</b>${inv?' '+stTag(k):''}<br><small>SKU: <span dir="ltr">${esc(p.p_sku||'-')}</span> — الباركود: <span dir="ltr">${esc(p.p_barcode||'-')}</span></small>
-      ${inv?`<div style="margin-top:4px">${(p.p_wh||[]).map(w=>`<span class="tag" style="margin:2px 0 2px 4px;${ST[stOf(Number(w.qty),Number(p.p_min))][1]}">${esc(w.name)}: ${qn(w.qty)}</span>`).join('')||'<small>لا يوجد رصيد في أي مخزن</small>'}</div><div style="margin-top:4px"><b>الإجمالي: ${qn(p.p_total)} ${esc(p.p_unit||'')}</b> <button class="sec" data-pd="${p.p_id}" style="margin-inline-start:8px">تفاصيل</button></div>`:`<div style="margin-top:4px"><button class="sec" data-pd="${p.p_id}">تفاصيل</button></div>`}</div>`}).join('')||'<div class="gi">لا توجد نتائج</div>'},250);
-  inp.oninput=run;inp.onfocus=()=>{if(inp.value.trim())run()};inp.onkeydown=e=>{if(e.key==='Escape'){inp.value='';closeAll()}};
+      ${inv?`<div style="margin-top:4px">${(p.p_wh||[]).map(w=>`<span class="tag" style="margin:2px 0 2px 4px;${ST[stOf(Number(w.qty),Number(p.p_min))][1]}">${esc(w.name)}: ${qn(w.qty)}</span>`).join('')||'<small>لا يوجد رصيد في أي مخزن</small>'}</div><div style="margin-top:4px"><b>الإجمالي: ${qn(p.p_total)} ${esc(p.p_unit||'')}</b> <button class="sec" data-pd="${p.p_id}" style="margin-inline-start:8px">تفاصيل</button></div>`:`<div style="margin-top:4px"><button class="sec" data-pd="${p.p_id}">تفاصيل</button></div>`}</div>`}).join('')||'<div class="gi">لا توجد نتائج</div>'};
+  const run=deb(()=>doRun(false),250);
+  inp.oninput=run;inp.onfocus=()=>doRun(true);inp.onkeydown=e=>{if(e.key==='Escape'){inp.value='';closeAll()}};
   $('#bl').onclick=e=>{e.stopPropagation();const p=$('#bp');box.style.display='none';if(p.style.display==='block')p.style.display='none';else{if(window.innerWidth<=720){const r=$('#bl').getBoundingClientRect();p.style.top=Math.round(r.bottom+6)+'px';p.style.maxHeight='calc(100vh - '+Math.round(r.bottom+16)+'px)'}else{p.style.top='';p.style.maxHeight=''}p.style.display='block';panel()}};
   if(!window.__topInit){window.__topInit=1;document.addEventListener('click',e=>{if(!e.target.closest('.gs')&&!e.target.closest('.bell'))closeAll()});}
   const act=e=>{const pd=e.target.closest('[data-pd]'),iv=e.target.closest('[data-iv]'),bk=e.target.closest('[data-bk]');
