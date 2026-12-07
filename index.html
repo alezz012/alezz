@@ -80,6 +80,42 @@ table.rt td button{margin:2px 0}table.rt td input,table.rt td select{width:100%}
 .ov{position:fixed;inset:0;background:#0007;z-index:99;display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto}.imp{width:100%;max-width:960px;margin:0 auto}
 @media(max-width:720px){.bpanel{position:fixed;left:3vw;right:3vw;top:72px;width:auto}}
 #pr,#mr{max-height:260px;overflow:auto}
+table.cd td{white-space:normal;word-break:break-word}
+table.cd td button{padding:5px 10px;font-size:13px;margin:2px 0}
+@media(max-width:1100px){
+table.cd.rt,table.cd.rt tbody,table.cd.rt tr,table.cd.rt td{display:block;width:100%}
+table.cd.rt tr.thr{display:none}
+table.cd.rt tr{border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:6px 10px;background:#fff}
+table.cd.rt td{direction:rtl;position:relative;border:0;border-bottom:1px dashed var(--line);padding:6px 0;padding-inline-start:42%;min-height:1.9em;text-align:start!important;white-space:normal!important;word-break:break-word}
+table.cd.rt td[data-label]::before{content:attr(data-label);position:absolute;inset-inline-start:0;top:6px;width:40%;font-size:12px;font-weight:600;color:#6b7c8d;display:block}
+table.cd.rt td:not([data-label]){padding-inline-start:0;display:flex;flex-wrap:wrap;gap:6px}
+table.cd.rt td:last-child{border-bottom:0}
+}
+/* ===== responsive additions (all devices) ===== */
+html{-webkit-text-size-adjust:100%}
+.center,.app{min-height:100vh;min-height:100dvh}
+img{max-width:100%}
+main{max-width:1280px}
+@media(min-width:1600px){main{max-width:1440px}}
+@media(min-width:721px) and (max-width:1024px){
+  .app{grid-template-columns:190px 1fr}
+  aside a{padding:9px 10px;font-size:14px}
+  aside .brand b{font-size:13px}
+  main{padding:16px}
+  .stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+}
+@media(max-width:720px){
+  aside{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-inline:max(10px,env(safe-area-inset-right))}
+  aside::-webkit-scrollbar{display:none}
+  aside a{white-space:nowrap;flex:0 0 auto}
+  .app{grid-template-rows:auto 1fr}
+  aside{align-self:start}
+  aside .brand b{display:none}
+  .ov{padding:8px}
+}
+@media(hover:none) and (pointer:coarse){
+  button,aside a,.pg button{min-height:40px}
+}
 </style>
 </head>
 <body>
@@ -204,7 +240,7 @@ async function vProducts(){
   const costOk=can('products.view_cost'),canEdit=can('products.edit'),canNew=can('products.create');
   const cats=await cached('cats',()=>sb.from('product_categories').select('id,name_ar').order('name_ar').then(r=>r.data||[]),3600000);
   const ps=[],cost={},cn=Object.fromEntries(cats.map(c=>[c.id,c.name_ar]));
-  $('#m').innerHTML=`<h2>المنتجات</h2><div id="fm"></div><div class="card"><input id="q" style="margin-bottom:10px"><label style="display:flex;gap:6px;align-items:center;margin:0 0 10px;font-size:13px"><input type="checkbox" id="arc" style="width:auto;min-height:0"> إظهار المنتجات المؤرشفة</label><div style="overflow:auto"><table><tr><th>الاسم</th><th>SKU</th><th>التصنيف</th>${costOk?'<th>سعر الشراء</th>':''}<th>جملة كاش</th><th>جملة آجل</th><th>جملة الجملة كاش</th><th>جملة الجملة آجل</th><th>الحالة</th><th></th></tr><tbody id="tb"></tbody></table></div></div>
+  $('#m').innerHTML=`<h2>المنتجات</h2><div id="fm"></div><div class="card"><input id="q" placeholder="بحث عن منتج: الاسم أو SKU أو الباركود" autocomplete="off" style="margin-bottom:10px"><label style="display:flex;gap:6px;align-items:center;margin:0 0 10px;font-size:13px"><input type="checkbox" id="arc" style="width:auto;min-height:0"> إظهار المنتجات المؤرشفة</label><div style="overflow:auto"><table class="cd"><tr><th>الاسم</th><th>SKU</th><th>التصنيف</th>${costOk?'<th>سعر الشراء</th>':''}<th>جملة كاش</th><th>جملة آجل</th><th>جملة الجملة كاش</th><th>جملة الجملة آجل</th><th>الحالة</th><th></th></tr><tbody id="tb"></tbody></table></div></div>
   ${canNew?'<button id="nw">إضافة منتج</button> <button class="sec" id="imp2">استيراد المنتجات من Excel</button>':''}
   ${canEdit?`<form class="card" id="cf" style="margin-top:18px"><h2>تصنيف جديد</h2><div class="row"><div><input name="a" required></div><button>إضافة</button></div><div id="ec"></div></form>`:''}`;
   const P=pager($('#tb'),async(a,b,need)=>{const t=sani($('#q').value);
@@ -214,7 +250,7 @@ async function vProducts(){
     const {data,count}=await q,rows=data||[];rows.forEach(r=>{if(!ps.some(x=>x.id===r.id))ps.push(r)});
     if(costOk&&rows.length){const {data:c}=await sb.from('product_costs').select('product_id,purchase_price').in('product_id',rows.map(r=>r.id));(c||[]).forEach(x=>cost[x.product_id]=x.purchase_price)}
     return{rows,total:need?count:null}},
-    p=>`<tr><td>${esc(p.name_ar)}</td><td dir="ltr">${esc(p.sku||'')}</td><td>${esc(cn[p.category_id]||'-')}</td>${costOk?`<td>${esc(cost[p.id]??'-')}</td>`:''}<td>${esc(p.wholesale_price)}</td><td>${esc(p.wholesale_credit_price)}</td><td>${esc(p.retail_price)}</td><td>${esc(p.retail_credit_price)}</td><td><span class="tag">${p.status==='active'?'نشط':'مؤرشف'}</span></td><td style="white-space:nowrap"><button class="sec" data-cp="${p.id}">ID</button> ${canEdit?`<button class="sec" data-e="${p.id}">تعديل</button>`:''} <button class="sec" data-pp="${p.id}">طباعة</button> <button class="sec" data-ppf="${p.id}">PDF</button>${can('products.delete')?` <button class="sec" data-pdl="${p.id}" data-pn="${esc(p.name_ar)}">حذف</button>`:''}</td></tr>`,20,10);
+    p=>`<tr><td>${esc(p.name_ar)}</td><td dir="ltr">${esc(p.sku||'')}</td><td>${esc(cn[p.category_id]||'-')}</td>${costOk?`<td>${esc(cost[p.id]??'-')}</td>`:''}<td>${esc(p.wholesale_price)}</td><td>${esc(p.wholesale_credit_price)}</td><td>${esc(p.retail_price)}</td><td>${esc(p.retail_credit_price)}</td><td><span class="tag">${p.status==='active'?'نشط':'مؤرشف'}</span></td><td><button class="sec" data-cp="${p.id}">ID</button> ${canEdit?`<button class="sec" data-e="${p.id}">تعديل</button>`:''} <button class="sec" data-pp="${p.id}">طباعة</button> <button class="sec" data-ppf="${p.id}">PDF</button>${can('products.delete')?` <button class="sec" data-pdl="${p.id}" data-pn="${esc(p.name_ar)}">حذف</button>`:''}</td></tr>`,20,10);
   $('#tb').onclick=async e=>{const k=e.target.closest('[data-cp]');if(k)return copyId(k.dataset.cp,k);
     const pp=e.target.closest('[data-pp]');if(pp)return printProduct(pp.dataset.pp);
     const pf=e.target.closest('[data-ppf]');if(pf){window.__pdf=true;return printProduct(pf.dataset.ppf)}
@@ -275,15 +311,22 @@ async function vInv(){
     Promise.resolve({data:[]}),getWhAll().then(d=>({data:d}))]);
   const T={receipt:'استلام',issue:'صرف',adjustment:'تسوية',transfer_in:'تحويل وارد',transfer_out:'تحويل صادر'},adj=can('inventory.adjust');
   const opt=a=>(a||[]).map(x=>`<option value="${x.id}">${esc(x.name_ar||x.name)}${x.sku?' ('+esc(x.sku)+')':''}</option>`).join('');
-  $('#m').innerHTML=`<h2>المخزون</h2><div class="card"><div style="overflow:auto"><table><tr><th>المنتج</th><th>المخزن</th><th>الكمية</th>${adj?'<th></th>':''}</tr><tbody id="ib"></tbody></table></div></div>
+  $('#m').innerHTML=`<h2>المخزون</h2><div class="card"><input id="iq" placeholder="بحث في المخزون: اسم المنتج أو الكود أو الباركود" autocomplete="off" aria-label="بحث في المخزون" style="margin-bottom:10px"><div id="is"></div><div style="overflow:auto"><table class="cd"><tr><th>المنتج</th><th>المخزن</th><th>الكمية</th>${adj?'<th></th>':''}</tr><tbody id="ib"></tbody></table></div></div>
   ${adj?`<form class="card" id="mf"><h2>حركة مخزون</h2><div class="grid"><div><label>المنتج</label><input id="mq" autocomplete="off"><input type="hidden" name="p" id="mp"><div id="mr"></div></div><div><label>المخزن</label><select name="w" required>${opt(wh)}</select></div>
   <div><label>النوع</label><select name="t" id="tt"><option value="receipt">استلام</option><option value="issue">صرف</option><option value="set">ضبط الكمية (جرد)</option><option value="adjustment">تسوية (+/-)</option><option value="transfer">تحويل لمخزن آخر</option></select></div>
   <div><label id="ql">الكمية</label><input name="q" type="number" step="0.001" required></div><div id="to" style="display:none"><label>إلى مخزن</label><select name="w2">${opt(wh)}</select></div>
   <div><label>السبب / ملاحظة</label><input name="r"></div></div><button class="full">تنفيذ</button><div id="e"></div></form>`:''}
   <div class="card" id="mvz"></div>`;
   const IR=i=>{const low=i.products&&Number(i.quantity)<=Number(i.products.min_stock);return`<tr><td>${esc(i.products?.name_ar)}</td><td>${esc(i.warehouses?.name)}</td><td>${esc(i.quantity)} ${esc(i.products?.unit||'')} ${low?'<span class="tag" style="background:#fdecea;color:#b3261e">منخفض</span>':''}</td>${adj?`<td><button class="sec" data-ie="${i.product_id}" data-w="${i.warehouse_id}" data-q="${esc(i.quantity)}" data-n="${esc(i.products?.name_ar)}">تعديل</button></td>`:''}</tr>`};
-  pager($('#ib'),async(a,b,need)=>{const {data,count}=await sb.from('inventory').select('quantity,product_id,warehouse_id,products!inner(name_ar,sku,min_stock,unit,status),warehouses(name)',{count:need?'exact':undefined}).eq('products.status','active').order('product_id').order('warehouse_id').range(a,b);return{rows:data||[],total:need?count:null}},IR,20,4);
-  lazyList('mvz','إظهار آخر الحركات',()=>`<h2>آخر الحركات</h2>${dayCtl('mv',todayC())}<div style="overflow:auto;margin-top:10px"><table><tr><th>الوقت</th><th>المنتج</th><th>المخزن</th><th>النوع</th><th>الكمية</th><th>الرصيد بعدها</th></tr><tbody id="mvb"></tbody></table></div>`,()=>{
+  const IP=pager($('#ib'),async(a,b,need)=>{const t=sani($('#iq').value);
+    let q=sb.from('inventory').select('quantity,product_id,warehouse_id,products!inner(name_ar,sku,min_stock,unit,status),warehouses(name)',{count:need?'exact':undefined}).eq('products.status','active').order('product_id').order('warehouse_id').range(a,b);
+    if(t)q=q.or(`name_ar.ilike.%${t}%,sku.ilike.%${t}%,barcode.ilike.%${t}%`,{referencedTable:'products'});
+    const {data,count}=await q,rows=data||[],sm=$('#is');
+    if(sm){if(t&&a===0&&rows.length&&rows.length<=b){const g={};rows.forEach(r=>{const k=r.product_id;g[k]=g[k]||{n:r.products?.name_ar,u:r.products?.unit||'',q:0};g[k].q+=Number(r.quantity)||0});
+      sm.innerHTML='<div style="margin-bottom:10px">'+Object.values(g).map(x=>`<span class="tag" style="margin:2px 0 2px 6px;font-size:13px">إجمالي ${esc(x.n)} في كل المخازن: <b>${+x.q.toFixed(3)} ${esc(x.u)}</b></span>`).join('')+'</div>'}else sm.innerHTML=''}
+    return{rows,total:need?count:null}},IR,20,4);
+  $('#iq').oninput=deb(()=>IP.reload());
+  lazyList('mvz','إظهار آخر الحركات',()=>`<h2>آخر الحركات</h2>${dayCtl('mv',todayC())}<div style="overflow:auto;margin-top:10px"><table class="cd"><tr><th>الوقت</th><th>المنتج</th><th>المخزن</th><th>النوع</th><th>الكمية</th><th>الرصيد بعدها</th></tr><tbody id="mvb"></tbody></table></div>`,()=>{
     const P=pager($('#mvb'),async(a,b,need)=>{let q=sb.from('stock_movements').select('movement_type,quantity,balance_after,reason,created_at,products(name_ar),warehouses(name)',{count:need?'exact':undefined}).order('id',{ascending:false}).range(a,b);
         q=rngQ(q,'created_at',dayRange('mv'));const {data,count}=await q;return{rows:data||[],total:need?count:null}},
       m=>`<tr><td dir="ltr" style="text-align:end">${esc(new Date(m.created_at).toLocaleString('en-GB'))}</td><td>${esc(m.products?.name_ar)}</td><td>${esc(m.warehouses?.name)}</td><td>${esc(T[m.movement_type])}</td><td dir="ltr" style="text-align:end">${esc(m.quantity)}</td><td>${esc(m.balance_after)}</td></tr>`,20,6);
@@ -610,8 +653,8 @@ async function vCust(){
   const view=can('customers.view_debts'),mg=can('customers.manage');let ced=null;
   const allStf=await getStaff(),repOpts=allStf.filter(x=>x.kind==='rep'&&x.is_active).map(x=>`<option value="${x.id}">${esc(x.name)}${x.code?' — '+esc(x.code):''}</option>`).join(''),RP={};
   const fillReps=async ids=>{ids=ids.filter(i=>!(i in RP));if(!ids.length)return;try{const nm=Object.fromEntries(allStf.map(x=>[String(x.id),x.name])),{data}=await sb.from('customers').select('id,rep_id,address').in('id',ids);(data||[]).forEach(x=>RP[x.id]={rep:nm[String(x.rep_id)]||'',addr:x.address||''})}catch(e){}};
-  $('#m').innerHTML=`<div class="row" style="align-items:center;margin-bottom:8px"><h2 style="flex:3;margin:0">العملاء</h2>${mg?'<button class="sec" id="imc" style="flex:0;white-space:nowrap">استيراد العملاء من Excel</button>':''}</div><div class="card"><div class="row"><input id="cq">${view?'<label style="flex:0;white-space:nowrap;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cd"> المديونون فقط</label>':''}</div>
-  <div style="overflow:auto;margin-top:10px"><table><tr><th>الكود</th><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>المندوب</th><th>النوع</th><th>حد الائتمان</th>${view?'<th>المديونية المستحقة</th>':''}<th></th></tr><tbody id="cb"></tbody></table></div></div>
+  $('#m').innerHTML=`<div class="row" style="align-items:center;margin-bottom:8px"><h2 style="flex:3;margin:0">العملاء</h2>${mg?'<button class="sec" id="imc" style="flex:0 0 auto;min-width:0;white-space:nowrap">استيراد العملاء من Excel</button>':''}</div><div class="card"><div class="row"><input id="cq" placeholder="بحث عن عميل: الاسم أو الكود أو الهاتف" autocomplete="off">${view?'<label style="flex:0;white-space:nowrap;display:flex;gap:6px;align-items:center"><input type="checkbox" id="cd"> المديونون فقط</label>':''}</div>
+  <div style="overflow:auto;margin-top:10px"><table class="cd"><tr><th>الكود</th><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>المندوب</th><th>النوع</th><th>حد الائتمان</th>${view?'<th>المديونية المستحقة</th>':''}<th></th></tr><tbody id="cb"></tbody></table></div></div>
   ${mg?`<form class="card" id="cf"><h2>عميل جديد</h2><div class="grid"><div><label>الاسم</label><input name="name" id="cn" required><div id="cw" style="color:#8a5a00;font-size:13px"></div></div><div><label>الكود (اختياري)</label><input name="code" dir="ltr"></div>
   <div><label>الهاتف</label><input name="phones" dir="ltr"></div><div><label>العنوان</label><input name="address"></div>
   <div><label>المندوب</label><select name="rep"><option value="">—</option>${repOpts}</select></div>
@@ -619,7 +662,7 @@ async function vCust(){
   <div><label>حد الائتمان (0 = بدون حد)</label><input name="cl" type="number" step="0.01" min="0" value="0"></div>
   <div><label>مديونية افتتاحية (سابقة)</label><input name="ob" type="number" step="0.01" value="0"></div><div><label>مفتاح ربط خارجي (اختياري)</label><input name="xr" dir="ltr"></div></div><button class="full">إضافة العميل</button><div id="e"></div></form>`:''}`;
   const P=pager($('#cb'),(a,b)=>sb.rpc('customers_page',{p_search:$('#cq').value.trim()||null,p_limit:b-a+1,p_offset:a,p_debtors_only:!!($('#cd')&&$('#cd').checked)}).then(async r=>{const rows=r.data||[];await fillReps(rows.map(x=>x.c_id));return{rows,total:rows[0]?Number(rows[0].c_total):0}}),
-    c=>`<tr><td dir="ltr">${esc(c.c_code)}</td><td>${esc(c.c_name)}</td><td>${waLinks(c.c_phones)}</td><td>${esc(RP[c.c_id]?.addr||'-')}</td><td>${esc(RP[c.c_id]?.rep||'-')}</td><td>${c.c_type==='wholesale'?'جملة':'جملة الجملة'}</td><td>${Number(c.c_limit)?fm(c.c_limit):'بدون حد'}</td>${view?`<td>${fm(c.c_balance)}</td>`:''}<td style="white-space:nowrap"><button class="sec" data-cp="${c.c_id}">ID</button> ${view?`<button class="sec" data-st="${c.c_id}">كشف حساب</button> `:''}${can('payments.receive')?`<button class="sec" data-co="${c.c_id}">تحصيل</button>`:''}${mg?` <button class="sec" data-ce="${c.c_id}">تعديل</button> <button class="sec" data-cx="${c.c_id}" data-cb="${Number(c.c_balance||0)}" data-cn="${esc(c.c_name)}">إيقاف</button>`:''}</td></tr>`);
+    c=>`<tr><td dir="ltr">${esc(c.c_code)}</td><td>${esc(c.c_name)}</td><td>${waLinks(c.c_phones)}</td><td>${esc(RP[c.c_id]?.addr||'-')}</td><td>${esc(RP[c.c_id]?.rep||'-')}</td><td>${c.c_type==='wholesale'?'جملة':'جملة الجملة'}</td><td>${Number(c.c_limit)?fm(c.c_limit):'بدون حد'}</td>${view?`<td>${fm(c.c_balance)}</td>`:''}<td><button class="sec" data-cp="${c.c_id}">ID</button> ${view?`<button class="sec" data-st="${c.c_id}">كشف حساب</button> `:''}${can('payments.receive')?`<button class="sec" data-co="${c.c_id}">تحصيل</button>`:''}${mg?` <button class="sec" data-ce="${c.c_id}">تعديل</button> <button class="sec" data-cx="${c.c_id}" data-cb="${Number(c.c_balance||0)}" data-cn="${esc(c.c_name)}">إيقاف</button>`:''}</td></tr>`);
   $('#cq').oninput=deb(()=>P.reload());if($('#cd'))$('#cd').onchange=()=>P.reload();
   $('#cb').onclick=async e=>{const k=e.target.closest('[data-cp]');if(k)return copyId(k.dataset.cp,k);const s=e.target.closest('[data-st]'),c=e.target.closest('[data-co]'),ce=e.target.closest('[data-ce]'),cx=e.target.closest('[data-cx]');
     if(s)return vStmt(s.dataset.st);if(c){S.preCust=c.dataset.co;S.view='collections';return shell()}
