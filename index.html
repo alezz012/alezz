@@ -857,12 +857,26 @@ async function vDash(){
 /* ---------- returns list ---------- */
 /* ---------- expenses ---------- */
 async function vExpenses(){
-  const t0=todayC(),mg=can('expenses.manage'),ref=crypto.randomUUID();let editX=null;
-  $('#m').innerHTML=`<h2>المصروفات</h2>${mg?`<form class="card" id="xf"><h2>مصروف جديد</h2><div class="grid"><div><label>التاريخ</label><input type="date" name="d" value="${t0}" max="${t0}" required></div>
+  const t0=todayC(),mg=can('expenses.manage'),ref=crypto.randomUUID();let editX=null;const sumCard=`<div class="card" id="xs"><h2>إجمالي المصروفات</h2><div class="row" style="align-items:flex-end"><div><label>نوع الفترة</label><select id="xsm"><option value="d">يوم</option><option value="m" selected>شهر</option><option value="y">سنة</option></select></div><div id="xsi"></div></div><div class="stats" id="xso" style="margin-top:10px"></div></div>`;
+  $('#m').innerHTML=`<h2>المصروفات</h2>${sumCard}${mg?`<form class="card" id="xf"><h2>مصروف جديد</h2><div class="grid"><div><label>التاريخ</label><input type="date" name="d" value="${t0}" max="${t0}" required></div>
   <div><label>البند</label><input name="c" list="xc" required><datalist id="xc">${['إيجار','رواتب','نقل وشحن','كهرباء ومياه','صيانة','تسويق','أخرى'].map(x=>`<option value="${x}">`).join('')}</datalist></div>
   <div><label>المبلغ</label><input name="a" type="number" step="0.01" min="0.01" required></div><div><label>طريقة الدفع</label><select name="m"><option value="cash">نقدي</option><option value="electronic">فيزا</option></select></div>
   <div><label>ملاحظات</label><input name="n"></div></div><button class="full" id="xb">تسجيل المصروف</button><div id="e"></div></form>`:''}
   <div class="card" id="xlz"></div>`;
+  let xsTok=0;
+  const xsInput=m=>{const t=todayC(),el=$('#xsi');
+    el.innerHTML=m==='d'?`<label>اليوم</label><input type="date" id="xsv" value="${t}" max="${t}">`:m==='m'?`<label>الشهر</label><input type="month" id="xsv" value="${t.slice(0,7)}" max="${t.slice(0,7)}">`:`<label>السنة</label><input type="number" id="xsv" value="${t.slice(0,4)}" min="2000" max="${t.slice(0,4)}" step="1">`;
+    $('#xsv').onchange=xsRun};
+  const xsRun=async()=>{const m=$('#xsm').value,v=($('#xsv')||{}).value,box=$('#xso');if(!v)return;let f,t;
+    if(m==='d'){f=t=v}else if(m==='m'){const [y,mm]=v.split('-').map(Number);f=v+'-01';t=v+'-'+String(new Date(y,mm,0).getDate()).padStart(2,'0')}
+    else{if(!/^\d{4}$/.test(v))return;f=v+'-01-01';t=v+'-12-31'}
+    const my=++xsTok;box.innerHTML='<div>جارٍ الحساب...</div>';
+    let all=[];for(let a=0;;a+=1000){const {data,error}=await sb.from('expenses').select('amount,method').eq('status','active').gte('expense_date',f).lte('expense_date',t).order('id').range(a,a+999);
+      if(my!==xsTok)return;if(error){box.innerHTML='<div style="color:#b3261e">تعذر حساب الإجمالي: '+esc(error.message)+'</div>';return}
+      all=all.concat(data||[]);if(!data||data.length<1000)break}
+    const sum=a=>a.reduce((x,r)=>x+Number(r.amount||0),0),cash=all.filter(r=>r.method==='cash'),vis=all.filter(r=>r.method!=='cash');
+    box.innerHTML=`<div><span>إجمالي المصروفات</span><b>${fm(sum(all))}</b></div><div><span>عدد المصروفات</span><b>${all.length}</b></div><div><span>نقدي</span><b>${fm(sum(cash))}</b></div><div><span>فيزا</span><b>${fm(sum(vis))}</b></div>`};
+  $('#xsm').onchange=()=>{xsInput($('#xsm').value);xsRun()};xsInput('m');xsRun();
   lazyList('xlz','إظهار آخر المصروفات',()=>`${dayCtl('xl',t0)}<div style="overflow:auto;margin-top:10px"><table><tr><th>الرقم</th><th>التاريخ</th><th>البند</th><th>المبلغ</th><th>الدفع</th><th>ملاحظات</th><th>الحالة</th><th></th></tr><tbody id="xb2"></tbody></table></div><div id="e2"></div>`,()=>{
   const P=pager($('#xb2'),async(a,b,need)=>{let q=sb.from('expenses').select('id,expense_no,expense_date,category,amount,method,notes,status',{count:need?'exact':undefined}).order('expense_date',{ascending:false}).order('created_at',{ascending:false}).range(a,b);
       const {f,t}=dayRange('xl');if(f)q=q.gte('expense_date',f);if(t)q=q.lte('expense_date',t);const {data,count}=await q;return{rows:data||[],total:need?count:null}},
@@ -874,7 +888,7 @@ async function vExpenses(){
       f.querySelector('h2').textContent='تعديل المصروف';$('#xb').textContent='حفظ التعديل';$('#xb').disabled=false;
       if(!$('#xcx')){$('#xb').insertAdjacentHTML('afterend','<button type="button" class="sec full" id="xcx" style="margin-top:6px">إلغاء التعديل</button>');$('#xcx').onclick=()=>vExpenses()}
       f.scrollIntoView({behavior:'smooth'});return}
-    const b=e.target.closest('[data-v]');if(!b)return;if(!confirm('حذف هذا المصروف؟ سيُستبعد من كل الأرقام ويظهر في القائمة كمصروف ملغي.'))return;const why=prompt('سبب الحذف:');if(!why||!why.trim())return;const {error}=await sb.rpc('void_expense',{p_id:b.dataset.v,p_reason:why.trim()});error?msg('e2',error.message,false):P.reload()};
+    const b=e.target.closest('[data-v]');if(!b)return;if(!confirm('حذف هذا المصروف؟ سيُستبعد من كل الأرقام ويظهر في القائمة كمصروف ملغي.'))return;const why=prompt('سبب الحذف:');if(!why||!why.trim())return;const {error}=await sb.rpc('void_expense',{p_id:b.dataset.v,p_reason:why.trim()});error?msg('e2',error.message,false):(P.reload(),xsRun())};
   });
   if(mg)$('#xf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));$('#xb').disabled=true;
     const {error}=editX?await sb.rpc('edit_expense',{p_id:editX,p_date:f.d,p_category:f.c,p_amount:num(f.a),p_method:f.m,p_notes:f.n||null}):await sb.rpc('add_expense',{p_date:f.d,p_category:f.c,p_amount:num(f.a),p_method:f.m,p_notes:f.n||null,p_client_ref:ref});
