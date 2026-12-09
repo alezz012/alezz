@@ -179,7 +179,7 @@ function applyBrand(){const c=S.company;if(!c)return;
   document.title=c.name_ar+' | ERP'}
 
 /* ---------- shell ---------- */
-const canDash=()=>S.owner||['owner','manager','accountant'].includes(S.profile?.roles?.code)||/مدير|محاسب/.test(S.profile?.roles?.name_ar||'');
+const canDash=()=>!STAFF_KIND(S.profile?.roles?.code)&&(S.owner||['owner','manager','accountant'].includes(S.profile?.roles?.code)||/مدير|محاسب/.test(S.profile?.roles?.name_ar||''));
 const NAV=[['dashboard','الرئيسية',canDash],['employees','الموظفون',()=>can('employees.manage')||S.owner],
   ['roles','الأدوار والصلاحيات',()=>can('employees.manage')],['products','المنتجات',()=>can('products.view')],['preport','تقرير المنتجات',()=>can('products.report')],['warehouses','المخازن',()=>can('warehouses.view')],['inventory','المخزون',()=>can('inventory.view')],['customers','العملاء',()=>can('customers.manage')||can('customers.view_debts')||can('invoices.create')],['sales','فواتير البيع',()=>can('sales.view')||can('invoices.create')],['staff','المناديب والتيلي سيلز',()=>can('reps.manage')||can('reps.report')],['collections','التحصيلات',()=>can('payments.receive')||can('customers.view_debts')],['settings','إعدادات الشركة',()=>can('settings.manage')],['returns','المرتجعات',()=>can('sales.view')||can('returns.approve')],['expenses','المصروفات',()=>can('expenses.manage')||can('reports.view_profit')],['backup','النسخ الاحتياطي والمعرّفات',()=>S.owner]];
 function shell(){
@@ -530,7 +530,7 @@ async function vReturn(id,editId){
     if(!data){$('#m').innerHTML='<div class="card">تعذر تحميل المرتجع.</div>';return}ed=data;iid=ed.invoice_id}
   const [{data:i},{data:its},wh]=await Promise.all([sb.from('sales_invoices').select('id,invoice_no,customer_id,total,subtotal,customers(name)').eq('id',iid).single(),
     sb.from('sales_invoice_items').select('id,quantity,line_total,products(name_ar,unit)').eq('invoice_id',iid).order('id'),getWh()]);
-  if(!i)return;
+  if(!i){$('#m').innerHTML='<div class="card">تعذر تحميل الفاتورة.</div>';return}
   const {data:ri}=await sb.from('sales_return_items').select('return_id,invoice_item_id,quantity').in('invoice_item_id',(its||[]).map(x=>x.id));
   const done={},mine={};(ri||[]).forEach(x=>{if(ed&&x.return_id===ed.id)mine[x.invoice_item_id]=Number(x.quantity);else done[x.invoice_item_id]=(done[x.invoice_item_id]||0)+Number(x.quantity)});
   const left=x=>Math.round((Number(x.quantity)-(done[x.id]||0))*1000)/1000,ref=crypto.randomUUID(),dest=ed?.destination||'original';
@@ -562,10 +562,17 @@ ${ed?`<div><label>سبب التعديل</label><input name="er" required></div>`
 
 /* ---------- Phase 3C: low-egress helpers ---------- */
 const cache={};
-const cached=async(k,fn,ttl=120000)=>{const c=cache[k];if(c&&Date.now()-c.t<ttl)return c.v;const v=await fn();cache[k]={t:Date.now(),v};return v};
+const cached=async(k,fn,ttl=120000)=>{const c=cache[k];if(c&&Date.now()-c.t<ttl)return c.v;const v=await fn();/* a failed result is never kept (a transient error must not stay for minutes) */const bad=v&&typeof v==='object'&&(v.error||(Array.isArray(v)&&v.some(x=>x&&x.error)));if(!bad)cache[k]={t:Date.now(),v};return v};
 const sani=t=>String(t||'').replace(/[,()%*\\"'`:;]/g,' ').trim().slice(0,40);
 const deb=(f,ms=400)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}};
-const getStaff=()=>cached('staff',()=>sb.from('sales_people').select('id,kind,name,code,phone,area,is_active').order('name').then(r=>{const mk=STAFF_KIND(S.profile?.roles?.code),d=r.data||[];return mk?d.filter(x=>x.kind===mk):d}),600000);
+const ownCode=()=>String(S.profile?.employee_code||'').trim().toLowerCase();
+const likeEsc=v=>String(v).replace(/[\\%_]/g,'\\$&');
+/* rep / telesales: only their OWN row is requested and kept - never other reps and never the other kind */
+const getStaff=()=>cached('staff',()=>{const mk=STAFF_KIND(S.profile?.roles?.code),code=ownCode();
+  if(mk&&!code)return Promise.resolve([]);
+  let q=sb.from('sales_people').select('id,kind,name,code,phone,area,is_active').order('name');
+  if(mk)q=q.eq('kind',mk).ilike('code',likeEsc(code));
+  return q.then(r=>{let d=r.data||[];if(mk)d=d.filter(x=>x.kind===mk&&String(x.code||'').trim().toLowerCase()===code);if(r.error)d.error=r.error;return d})},600000);
 const getWh=()=>cached('wh',()=>sb.from('warehouses').select('id,name').eq('is_active',true).eq('kind','normal').order('name').then(r=>r.data||[]),600000);
 const getWhAll=()=>cached('whall',()=>sb.from('warehouses').select('id,name,kind').eq('is_active',true).order('name').then(r=>r.data||[]),600000);
 /* paginated list: one page per request (+ one count on page 1 only), pages cached 60s, skeleton while loading */
@@ -704,7 +711,7 @@ async function vCust(){
 
 /* ---------- sales: search-as-you-type (no full customer/product lists downloaded) ---------- */
 async function vSales(newId){
-  const mk=can('invoices.create'),wh=mk?await getWh():[],ref=crypto.randomUUID(),TIER={wholesale:'جملة',retail:'جملة الجملة'},myKind=STAFF_KIND(S.profile?.roles?.code),stf=mk?await(myKind?syncStaff().catch(()=>{}).then(()=>getStaff()):getStaff()):[],me=myKind?stf.find(s=>s.kind===myKind&&(s.code||'').trim().toLowerCase()===String(S.profile?.employee_code||'').trim().toLowerCase())||null:null,opt=k=>stf.filter(s=>s.kind===k&&s.is_active).map(s=>`<option value="${s.id}">${esc(s.name)}${s.code?' — '+esc(s.code):''}</option>`).join('');
+  const mk=can('invoices.create'),wh=mk?await getWh():[],ref=crypto.randomUUID(),TIER={wholesale:'جملة',retail:'جملة الجملة'},myKind=STAFF_KIND(S.profile?.roles?.code),stf=mk?await(async()=>{let x=await getStaff();if(myKind&&!x.length){await syncStaff().catch(()=>{});delete cache.staff;x=await getStaff()}return x})():[],me=myKind?stf.find(s=>s.kind===myKind&&(s.code||'').trim().toLowerCase()===String(S.profile?.employee_code||'').trim().toLowerCase())||null:null,opt=k=>stf.filter(s=>s.kind===k&&s.is_active).map(s=>`<option value="${s.id}">${esc(s.name)}${s.code?' — '+esc(s.code):''}</option>`).join('');
   let cust=null,tier='wholesale',mode='full',L=[],PR=[],CR=[],editId=null,editStaff={rep:null,tel:null};
   $('#m').innerHTML=`<h2>فواتير البيع</h2><div id="nb"></div>${mk?`<form class="card" id="sf" autocomplete="off"><h2>فاتورة جديدة</h2>
   <div class="grid"><div><label>العميل</label><input id="cs"><div id="cr"></div><div id="cl" style="margin-top:6px"></div></div>
@@ -1047,7 +1054,9 @@ async function vUserPerms(uid,rid,name){
 const STAFF_KIND=c=>c==='sales_rep'?'rep':/tele/i.test(c||'')?'teller':null;
 /* every employee whose role is rep / telesales appears automatically in the reps & tellers list used on invoices */
 async function syncStaff(){
-  const [e,sp]=await Promise.all([sb.from('employee_profiles').select('full_name,employee_code,phone,is_active,roles(code)'),sb.from('sales_people').select('id,kind,name,code,phone,is_active')]);
+  const mk0=STAFF_KIND(S.profile?.roles?.code);let eq=sb.from('employee_profiles').select('full_name,employee_code,phone,is_active,roles(code)'),sq=sb.from('sales_people').select('id,kind,name,code,phone,is_active');
+  if(mk0){if(!ownCode())return;eq=eq.eq('user_id',S.user.id);sq=sq.eq('kind',mk0).ilike('code',likeEsc(ownCode()))}
+  const [e,sp]=await Promise.all([eq,sq]);
   if(e.error||sp.error)return;
   const key=(k,c)=>k+'|'+String(c||'').trim().toLowerCase(),have=new Map((sp.data||[]).map(x=>[key(x.kind,x.code),x])),add=[],ups=[];
   (e.data||[]).forEach(x=>{const k=STAFF_KIND(x.roles?.code),c=(x.employee_code||'').trim();if(!k||!c)return;const h=have.get(key(k,c));
@@ -1398,8 +1407,11 @@ function initTop(){
 
 function fatal(t){$('#root').innerHTML=`<div class="center"><div class="box"><h1>تعذر تشغيل النظام</h1><p style="color:#b3261e;direction:ltr;text-align:left;word-break:break-word">${esc(t)}</p>
   <button class="full" onclick="location.reload()">إعادة التحميل</button></div></div>`}
-window.addEventListener('error',e=>fatal(e.message));
-window.addEventListener('unhandledrejection',e=>fatal(String(e.reason?.message||e.reason)));
+const softErr=m=>{console.error(m);let t=document.getElementById('softerr');if(!t){t=document.createElement('div');t.id='softerr';t.setAttribute('role','alert');t.style.cssText='position:fixed;bottom:14px;left:14px;right:14px;max-width:460px;margin:0 auto;background:#b3261e;color:#fff;padding:10px 14px;border-radius:8px;z-index:99999;font-size:13px';document.body.appendChild(t)}t.textContent='حدث خطأ: '+m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),7000)};
+/* before login a failure is fatal; once the user is working an error must NOT erase the screen */
+const onErr=m=>{m=String(m||'');if(/ResizeObserver|AbortError|Script error/i.test(m))return;S&&S.user?softErr(m):fatal(m)};
+window.addEventListener('error',e=>onErr(e.message));
+window.addEventListener('unhandledrejection',e=>onErr(e.reason?.message||e.reason));
 if(typeof supabase==='undefined')fatal('مكتبة Supabase لم تُحمَّل من الـ CDN (cdn.jsdelivr.net). افحص الإنترنت أو الـ ad-blocker/الـ firewall.');
 else boot().catch(e=>fatal(e.message));
 
