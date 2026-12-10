@@ -895,11 +895,11 @@ async function vExpenses(){
     if(m==='d'){f=t=v}else if(m==='m'){const [y,mm]=v.split('-').map(Number);f=v+'-01';t=v+'-'+String(new Date(y,mm,0).getDate()).padStart(2,'0')}
     else{if(!/^\d{4}$/.test(v))return;f=v+'-01-01';t=v+'-12-31'}
     const my=++xsTok;box.innerHTML='<div>جارٍ الحساب...</div>';
-    let all=[];for(let a=0;;a+=1000){const {data,error}=await sb.from('expenses').select('amount,method').eq('status','active').gte('expense_date',f).lte('expense_date',t).order('id').range(a,a+999);
-      if(my!==xsTok)return;if(error){box.innerHTML='<div style="color:#b3261e">تعذر حساب الإجمالي: '+esc(error.message)+'</div>';return}
-      all=all.concat(data||[]);if(!data||data.length<1000)break}
-    const sum=a=>a.reduce((x,r)=>x+Number(r.amount||0),0),cash=all.filter(r=>r.method==='cash'),vis=all.filter(r=>r.method!=='cash');
-    box.innerHTML=`<div><span>إجمالي المصروفات</span><b>${fm(sum(all))}</b></div><div><span>عدد المصروفات</span><b>${all.length}</b></div><div><span>نقدي</span><b>${fm(sum(cash))}</b></div><div><span>فيزا</span><b>${fm(sum(vis))}</b></div>`};
+    const {data,error}=await sb.rpc('expense_totals_egress',{p_from:f,p_to:t});
+    if(my!==xsTok||!box.isConnected)return;
+    if(error){box.innerHTML='<div style="color:#b3261e">تعذر حساب الإجمالي: '+esc(error.message)+'</div>';return}
+    const r=data?.[0]||{};
+    box.innerHTML=`<div><span>إجمالي المصروفات</span><b>${fm(r.total||0)}</b></div><div><span>عدد المصروفات</span><b>${r.item_count||0}</b></div><div><span>نقدي</span><b>${fm(r.cash||0)}</b></div><div><span>فيزا</span><b>${fm(r.other||0)}</b></div>`};
   $('#xsm').onchange=()=>{xsInput($('#xsm').value);xsRun()};xsInput('m');xsRun();
   lazyList('xlz','إظهار آخر المصروفات',()=>`${dayCtl('xl',t0)}<div style="overflow:auto;margin-top:10px"><table><tr><th>الرقم</th><th>التاريخ</th><th>البند</th><th>المبلغ</th><th>الدفع</th><th>ملاحظات</th><th>الحالة</th><th></th></tr><tbody id="xb2"></tbody></table></div><div id="e2"></div>`,()=>{
   const P=pager($('#xb2'),async(a,b,need)=>{let q=sb.from('expenses').select('id,expense_no,expense_date,category,amount,method,notes,status',{count:need?'exact':undefined}).order('expense_date',{ascending:false}).order('created_at',{ascending:false}).range(a,b);
