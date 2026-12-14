@@ -305,6 +305,22 @@ async function vWh(){
   document.querySelectorAll('[data-wr]').forEach(b=>b.onclick=async()=>{const n=prompt('اسم المخزن:',b.dataset.wn);if(n===null)return;if(!n.trim())return alert('الاسم مطلوب');const {data:d,error}=await sb.from('warehouses').update({name:n.trim()}).eq('id',b.dataset.wr).select();if(error||!d?.length)return msg('e1','تعذر التعديل (الاسم مكرر أو لا تملك الصلاحية)',false);bust();vWh()});
   if($('#wf'))$('#wf').onsubmit=async ev=>{ev.preventDefault();const {error}=await sb.from('warehouses').insert({company_id:S.company.id,name:new FormData(ev.target).get('n').trim()});error?msg('e2','تعذر الإضافة (الاسم مكرر أو لا تملك الصلاحية)',false):vWh()};
 }
+/* اختيار عدة أصناف مرة واحدة */
+async function multiPick(title,done){
+  const all=[];
+  for(let a=0;;a+=1000){const {data,error}=await sb.from('products').select('id,name_ar,sku,barcode,unit,wholesale_price,wholesale_credit_price,retail_price,retail_credit_price,online_price').eq('status','active').order('name_ar').order('id').range(a,a+999);
+    if(error)return alert(error.message);all.push(...data);if(data.length<1000)break}
+  const o=document.createElement('div');o.className='ov';
+  o.innerHTML=`<div class="card imp" style="max-width:640px"><h2>${title}</h2><input class="mq" placeholder="بحث بالاسم أو الكود أو الباركود"><label class="perm"><input type="checkbox" class="ma"> تحديد الكل (الظاهر)</label><div style="max-height:50vh;overflow:auto">${all.map((x,i)=>`<div class="mi" style="display:flex;gap:8px;align-items:center;padding:4px;border-bottom:1px solid var(--line)"><input type="checkbox" data-i="${i}" aria-label="${esc(x.name_ar)}"><span style="flex:1">${esc(x.name_ar)}${x.sku?' ('+esc(x.sku)+')':''}</span><input type="number" min="0.001" step="0.001" value="1" aria-label="الكمية" style="width:90px"></div>`).join('')||'لا توجد أصناف'}</div><div class="row" style="margin-top:10px"><button type="button" class="mok">إضافة المحدد</button><button type="button" class="sec mno">إلغاء</button></div></div>`;
+  document.body.appendChild(o);
+  const rows=[...o.querySelectorAll('.mi')],q=s=>o.querySelector(s);
+  q('.mq').oninput=e=>{const t=e.target.value.trim().toLowerCase();rows.forEach((r,i)=>{const x=all[i];r.style.display=`${x.name_ar} ${x.sku||''} ${x.barcode||''}`.toLowerCase().includes(t)?'flex':'none'})};
+  q('.ma').onchange=e=>rows.forEach(r=>{if(r.style.display!=='none')r.firstElementChild.checked=e.target.checked});
+  rows.forEach(r=>r.lastElementChild.oninput=()=>{r.firstElementChild.checked=true});
+  q('.mno').onclick=()=>o.remove();
+  q('.mok').onclick=()=>{const s=rows.filter(r=>r.firstElementChild.checked).map(r=>({P:all[r.firstElementChild.dataset.i],q:Number(r.lastElementChild.value)}));
+    if(!s.length)return alert('حدد صنف واحد على الأقل');if(s.some(x=>!(x.q>0)))return alert('اكتب كمية صحيحة لكل صنف محدد');o.remove();done(s)};
+}
 async function vInv(){
   const [{data:inv},{data:ps},{data:wh}]=await Promise.all([
     Promise.resolve({data:[]}),
@@ -315,7 +331,7 @@ async function vInv(){
   ${adj?`<form class="card" id="mf"><h2>حركة مخزون</h2><div class="grid"><div><label>المنتج</label><input id="mq" autocomplete="off"><input type="hidden" name="p" id="mp"><div id="mr"></div></div><div><label>المخزن</label><select name="w" required>${opt(wh)}</select></div>
   <div><label>النوع</label><select name="t" id="tt"><option value="receipt">استلام</option><option value="issue">صرف</option><option value="set">ضبط الكمية (جرد)</option><option value="adjustment">تسوية (+/-)</option><option value="transfer">تحويل لمخزن آخر</option></select></div>
   <div><label id="ql">الكمية</label><input name="q" type="number" step="0.001" required></div><div id="to" style="display:none"><label>إلى مخزن</label><select name="w2">${opt(wh)}</select></div>
-  <div><label>السبب / ملاحظة</label><input name="r"></div></div><button class="full">تنفيذ</button><div id="e"></div></form>`:''}
+  <div><label>السبب / ملاحظة</label><input name="r"></div></div><button class="full">تنفيذ</button><button type="button" class="sec full" id="mrc">☑️ استلام عدة أصناف مرة واحدة</button><div id="e"></div></form>`:''}
   <div class="card" id="mvz"></div>`;
   const IR=i=>{const low=i.products&&Number(i.quantity)<=Number(i.products.min_stock);return`<tr><td>${esc(i.products?.name_ar)}</td><td>${esc(i.warehouses?.name)}</td><td>${esc(i.quantity)} ${esc(i.products?.unit||'')} ${low?'<span class="tag" style="background:#fdecea;color:#b3261e">منخفض</span>':''}</td>${adj?`<td><button class="sec" data-ie="${i.product_id}" data-w="${i.warehouse_id}" data-q="${esc(i.quantity)}" data-n="${esc(i.products?.name_ar)}">تعديل</button></td>`:''}</tr>`};
   const IP=pager($('#ib'),async(a,b,need)=>{const t=sani($('#iq').value);
@@ -341,6 +357,10 @@ async function vInv(){
   if(window.__mrClose)document.removeEventListener('click',window.__mrClose);window.__mrClose=e=>{const r=$('#mr');if(r&&!e.target.closest('#mq')&&!e.target.closest('#mr'))r.innerHTML=''};document.addEventListener('click',window.__mrClose);
   $('#tt').onchange=e=>{$('#to').style.display=e.target.value==='transfer'?'block':'none';$('#ql').textContent=e.target.value==='set'?'الكمية الجديدة':'الكمية'};
   $('#ib').onclick=e=>{const b=e.target.closest('[data-ie]');if(!b)return;const F=$('#mf');$('#mp').value=b.dataset.ie;$('#mq').value=b.dataset.n;F.elements.w.value=b.dataset.w;$('#tt').value='set';$('#tt').onchange({target:$('#tt')});F.elements.q.value=b.dataset.q;F.scrollIntoView({behavior:'smooth'});F.elements.q.focus()};
+  $('#mrc').onclick=()=>{const F=$('#mf'),w=F.elements.w.value,wn=F.elements.w.selectedOptions[0]?.text,note=F.elements.r.value||null;
+    multiPick('استلام في: '+esc(wn),async s=>{if(!confirm(`استلام ${s.length} صنف في ${wn}؟`))return;const btn=$('#mrc');btn.disabled=true;const bad=[];
+      for(const {P,q} of s){try{const r=await sb.rpc('stock_move',{p_product:P.id,p_warehouse:w,p_type:'receipt',p_qty:q,p_reason:note});if(r.error)bad.push(P.name_ar+': '+r.error.message)}catch(e){bad.push(P.name_ar+': '+e.message)}}
+      alert(bad.length?`تم ${s.length-bad.length} من ${s.length}. لم يتم:\n`+bad.join('\n'):'تم استلام كل الأصناف');vInv()})};
   $('#mf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),q=Number(f.q);if(!f.p)return msg('e','اختر المنتج',false);
     let r;
     if(f.t==='set'){if(!(q>=0))return msg('e','أدخل كمية صحيحة (صفر أو أكبر)',false);
@@ -720,7 +740,7 @@ async function vSales(newId){
   <div><label>فئة السعر</label><select id="tr">${Object.entries(TIER).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
   ${myKind?(me?'':'<div><small class="err">حسابك غير مرتبط بكود مندوب / تيلي سيلز — اطلب من المدير ضبط كود الموظف</small></div>'):`<div><label>المندوب (اختياري)</label><select name="rep"><option value="">— بدون —</option>${opt('rep')}</select></div>
   <div><label>التيلي سيلز (اختياري)</label><select name="tel"><option value="">— بدون —</option>${opt('teller')}</select></div>`}</div>
-  <label>إضافة صنف</label><input id="ps"><div id="pr"></div>
+  <label>إضافة صنف</label><input id="ps"><div id="pr"></div><button type="button" class="sec full" id="mpk" style="margin:6px 0">☑️ اختيار عدة أصناف مرة واحدة</button>
   <div style="overflow:auto"><table id="lt"></table></div>
   <div class="grid"><div><label>خصم على الفاتورة</label><input id="dd" type="number" step="0.01" min="0" value="0"${can('invoices.discount')?'':' readonly'}></div>
   <div><label>طريقة الدفع</label><select name="m" id="pm"><option value="cash">كاش</option><option value="credit">آجل</option></select></div>
@@ -752,6 +772,7 @@ async function vSales(newId){
     const pk='pf:'+t.toLowerCase(),{data,error:pe}=await cached(pk,()=>{let q=sb.from('products').select(PC).eq('status','active');if(t)q=q.or(/^\d{6,}$/.test(t)?`barcode.eq.${t},sku.ilike.%${t}%`:`name_ar.ilike.%${t}%,sku.ilike.%${t}%,barcode.eq.${t}`);return q.order('name_ar').limit(t?8:20).then(x=>x)},30000);if(pe)delete cache[pk];
     PR=data||[];$('#pr').innerHTML=PR.map((p,i)=>`<button type="button" class="sec" data-a="${i}" style="display:block;width:100%;text-align:start;margin-top:4px">${esc(p.name_ar)} ${p.sku?`(${esc(p.sku)})`:''} — ${fm(price(p))}</button>`).join('')||'<small>لا توجد نتائج</small>';
     if(enter&&t&&PR.length===1)add(PR[0])};
+  $('#mpk').onclick=()=>multiPick('أصناف الفاتورة',s=>{s.forEach(({P,q})=>{const f=L.find(l=>l.id===P.id);if(f)f.q=Math.round((f.q+q)*1000)/1000;else L.push({id:P.id,name:P.name_ar,unit:P.unit,pr:price(P),d:0,q,P})});draw()});
   const showC=()=>{$('#cl').innerHTML=cust?`<span class="tag">${esc(cust.c_name)}${Number(cust.c_limit)>0?` — حد الائتمان ${fm(cust.c_limit)}`:''}${cust.c_balance!=null?` — مستحق ${fm(cust.c_balance)}`:''}</span> <button type="button" class="sec" id="cx">إلغاء العميل</button>`:'<span class="tag">بيع نقدي — بدون عميل</span>';
     const x=$('#cx');if(x)x.onclick=()=>{cust=null;showC();upd()}};
   $('#cs').oninput=deb(async()=>{const t=$('#cs').value.trim();if(t.length<2){$('#cr').innerHTML='';return}
