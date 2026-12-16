@@ -79,7 +79,7 @@ table.rt td button{margin:2px 0}table.rt td input,table.rt td select{width:100%}
 .bn{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;background:#fff4de;border:1px solid #e8c27a;color:#6b4500;border-radius:8px;padding:8px 12px;margin-bottom:10px}
 .ov{position:fixed;inset:0;background:#0007;z-index:99;display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto}.imp{width:100%;max-width:960px;margin:0 auto}
 @media(max-width:720px){.bpanel{position:fixed;left:3vw;right:3vw;top:72px;width:auto}}
-#pr,#mr{max-height:260px;overflow:auto}
+#pr,#mr,#cr{max-height:260px;overflow:auto}
 table.cd td{white-space:normal;word-break:break-word}
 table.cd td button{padding:5px 10px;font-size:13px;margin:2px 0}
 @media(max-width:1100px){
@@ -457,7 +457,7 @@ async function vColl(){
     view?cached('cbal',()=>sb.rpc('customer_balance_list').then(r=>r),300000):Promise.resolve({data:[]})]);
   const bal=Object.fromEntries((b.data||[]).map(x=>[x.customer_id,x.balance])),ref=crypto.randomUUID(),pre=S.preCust;S.preCust=null;
   $('#m').innerHTML=`<h2>التحصيلات</h2>${rc?`<form class="card" id="pf"><h2>تحصيل جديد</h2><div class="grid">
-<div><label>العميل</label><select name="c" id="pc" required><option value="">اختر العميل</option>${(cu||[]).map(c=>`<option value="${c.id}" ${c.id===pre?'selected':''}>${esc(c.name)} (${esc(c.code)})${view?' — مستحق: '+fm(bal[c.id]):''}</option>`).join('')}</select></div>
+<div><label>العميل</label><input id="cq" type="search" autocomplete="off" placeholder="ابحث بالاسم أو الكود" aria-label="بحث عن العميل" style="margin-bottom:6px"><div id="cr"></div><select name="c" id="pc" required aria-label="قايمة العملاء"><option value="">اختر العميل</option>${(cu||[]).map(c=>`<option value="${c.id}" ${c.id===pre?'selected':''}>${esc(c.name)} (${esc(c.code)})${view?' — مستحق: '+fm(bal[c.id]):''}</option>`).join('')}</select></div>
 <div><label>ربط بفاتورة (اختياري)</label><select name="i" id="pi"><option value="">على حساب العميل</option></select></div>
 <div><label>المبلغ</label><input name="a" id="pa" type="number" step="0.01" min="0.01" required></div>
 <div><label>طريقة الدفع</label><select name="m">${methOpts()}</select></div><div><label>ملاحظات</label><input name="n"></div></div>
@@ -476,11 +476,23 @@ async function vColl(){
   if(!rc)return;
   const loadInv=async()=>{const c=$('#pc').value,sel=$('#pi');sel.innerHTML='<option value="">على حساب العميل</option>';if(!c)return;
     const {data:iv}=await sb.from('sales_invoices').select('id,invoice_no').eq('customer_id',c).eq('status','confirmed').order('created_at',{ascending:false}).limit(200);
-    if(!iv?.length)return;
+    if($('#pc')?.value!==c||!iv?.length)return;
     const {data:st}=await sb.from('sales_invoice_status').select('invoice_id,outstanding').in('invoice_id',iv.map(x=>x.id));
+    if($('#pc')?.value!==c)return;
     const o=Object.fromEntries((st||[]).map(x=>[x.invoice_id,Number(x.outstanding)]));
+    sel.length=1;
     iv.filter(x=>o[x.id]>0).forEach(x=>sel.insertAdjacentHTML('beforeend',`<option value="${x.id}" data-o="${o[x.id]}">${esc(x.invoice_no)} — متبقي ${fm(o[x.id])}</option>`))};
-  $('#pc').onchange=loadInv;
+  /* بحث العميل: يتجاهل فروق الهمزات والتاء المربوطة والألف المقصورة والأرقام العربية */
+  const norm=t=>String(t||'').toLowerCase().replace(/[\u064B-\u0652\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632);
+  const cfind=()=>{const w=norm($('#cq').value).split(/\s+/).filter(Boolean),box=$('#cr');if(!w.length){box.innerHTML='';return[]}
+    const m=(cu||[]).filter(c=>{const h=norm(c.name+' '+c.code);return w.every(x=>h.includes(x))});
+    box.innerHTML=m.slice(0,15).map(c=>`<button type="button" class="sec" data-c="${c.id}" style="display:block;width:100%;text-align:start;margin-bottom:4px">${esc(c.name)} (${esc(c.code)})${view?' — مستحق: '+fm(bal[c.id]):''}</button>`).join('')+(m.length>15?`<small>ظاهر 15 من ${m.length} — كمّل كتابة</small>`:'')||'<small>لا توجد نتائج</small>';return m};
+  const cpick=id=>{const c=(cu||[]).find(x=>String(x.id)===String(id));if(!c)return;$('#pc').value=c.id;$('#cq').value=c.name;$('#cr').innerHTML='';$('#pa').value='';loadInv()};
+  $('#cq').oninput=()=>{if($('#pc').value){$('#pc').value='';$('#pa').value='';loadInv()}cfind()};
+  $('#cq').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();if($('#pc').value)return;const m=cfind();if(m.length===1)cpick(m[0].id)};
+  $('#cr').onclick=e=>{const b=e.target.closest('[data-c]');if(b)cpick(b.dataset.c)};
+  $('#pc').onchange=()=>{const c=(cu||[]).find(x=>String(x.id)===$('#pc').value);$('#cq').value=c?c.name:'';$('#cr').innerHTML='';loadInv()};
+  if(pre)$('#cq').value=(cu||[]).find(x=>String(x.id)===String(pre))?.name||'';
   $('#pi').onchange=()=>{const op=$('#pi').selectedOptions[0];if(op&&op.dataset.o)$('#pa').value=op.dataset.o};
   if(pre)loadInv();
   $('#pf').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));$('#pb').disabled=true;
